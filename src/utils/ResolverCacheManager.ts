@@ -1,3 +1,4 @@
+// biome-ignore lint/style/noExcessiveClassesPerFile: The cache entry and its owner share one implementation.
 export class ResolverCacheManager {
     cacheDataList: Map<object | string, ResolverCacheManagerCacheData> = new Map();
     load(key: object | string): ResolverCacheManagerCacheData {

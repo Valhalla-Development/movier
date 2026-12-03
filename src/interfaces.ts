@@ -211,18 +211,18 @@ export interface IAwardsSummaryDetails {
 }
 
 export interface ITitleDetailsResolver {
-    getDetails(opts?: ITitleDetailsResolverOptions): Promise<ITitle | undefined>;
+    getDetails: (opts?: ITitleDetailsResolverOptions) => Promise<ITitle | undefined>;
 }
 
 export interface ITitleSearchResolver {
-    getResult(): Promise<IFoundedTitleDetails[]>;
+    getResult: () => Promise<IFoundedTitleDetails[]>;
 }
 export interface IPersonSearchResolver {
-    getResult(): Promise<IFoundedPersonDetails[]>;
+    getResult: () => Promise<IFoundedPersonDetails[]>;
 }
 
 export interface IPersonDetailsResolver {
-    getDetails(): Promise<IPerson | undefined>;
+    getDetails: () => Promise<IPerson | undefined>;
 }
 
 export interface IPerson {

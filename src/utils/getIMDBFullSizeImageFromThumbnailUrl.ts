@@ -2,10 +2,10 @@ export function getIMDBFullSizeImageFromThumbnailUrl(thumbnailUrl?: string): str
     if (!thumbnailUrl || typeof thumbnailUrl !== "string") {
         return "";
     }
-    if (/@.+/i.test(thumbnailUrl)) {
+    if (/@.+/iu.test(thumbnailUrl)) {
         return `${thumbnailUrl.split("@").slice(0, -1).join("@")}@.jpg`;
     }
-    if (/\._V1.+/i.test(thumbnailUrl)) {
+    if (/\._V1.+/iu.test(thumbnailUrl)) {
         return `${thumbnailUrl.split("._V1").slice(0, -1).join("")}.jpg`;
     }
     return "";

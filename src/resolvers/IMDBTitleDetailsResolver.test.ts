@@ -1,3 +1,4 @@
+import { describe, expect, test } from "@jest/globals";
 import type { IPersonDetails } from "../interfaces";
 import { Genre, Language, Source, TitleMainType } from "../literals";
 import { IMDBTitleDetailsResolver } from "./IMDBTitleDetailsResolver";
@@ -299,7 +300,7 @@ describe("imdb title details resolver", () => {
                     expect(result.directors.length).toBeGreaterThanOrEqual(
                         testData.directors.length
                     );
-                    const director = result.directors[0];
+                    const [director] = result.directors;
                     expect(director.name.toLowerCase()).toBe(testData.directors.firstOneName);
                     expect(director.source?.sourceId).toBe(testData.directors.firstOneId);
                 }
@@ -345,7 +346,7 @@ describe("imdb title details resolver", () => {
                 }
 
                 if (testData.mainRate !== undefined) {
-                    const mainRate = result.mainRate;
+                    const { mainRate } = result;
                     expect(mainRate.rate).toBeGreaterThanOrEqual(testData.mainRate.rate - 0.2);
                     expect(mainRate.rate).toBeLessThanOrEqual(testData.mainRate.rate + 0.2);
                     expect(mainRate.votesCount).toBeGreaterThan(testData.mainRate.minVotesCount);

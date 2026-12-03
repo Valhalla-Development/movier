@@ -1,4 +1,5 @@
-import { type CheerioAPI, load as loadCheerio } from "cheerio";
+import type { CheerioAPI } from "cheerio";
+import { load as loadCheerio } from "cheerio";
 import { IMDB_TITLE_SEARCH_URL } from "../constants";
 import type { IFoundedTitleDetails, ITitleSearchResolver } from "../interfaces";
 import { Source, TitleMainType } from "../literals";
@@ -78,21 +79,16 @@ export class IMDBTitleSearchResolver implements ITitleSearchResolver {
                 requestedYear: number | null;
             };
         }
-        const queryName = this.queryName;
-        const nameExecDetails = /^(.{1,150})\s(\d{4})\s*$/.exec(queryName);
-        let nameWithoutYear: string,
-            requestedYear: number | null = null;
-        nameWithoutYear = queryName;
-        if (Array.isArray(nameExecDetails)) {
-            nameWithoutYear = nameExecDetails[1];
-            requestedYear = Number(nameExecDetails[2]);
-        }
-        return { nameWithoutYear, requestedYear };
+        const { queryName } = this;
+        const match = /^(?<name>.{1,150})\s(?<year>\d{4})\s*$/u.exec(queryName)?.groups;
+        return match
+            ? { nameWithoutYear: match.name, requestedYear: Number(match.year) }
+            : { nameWithoutYear: queryName, requestedYear: null };
     }
 
     get originalResultList(): IFoundedTitleDetails[] {
         const nextDataResults = this.originalResultListFromNextData;
-        if (nextDataResults?.length) {
+        if (nextDataResults.length) {
             return nextDataResults;
         }
         const $ = this.searchPageCheerio;
@@ -117,7 +113,7 @@ export class IMDBTitleSearchResolver implements ITitleSearchResolver {
         const { nameWithoutYear, requestedYear } = this.nameWithoutYearAndRequestedYearFromQuery;
         const mappedResults = results
             .map((result, index) =>
-                this.convertNextDataResultToFoundedDetails(
+                IMDBTitleSearchResolver.convertNextDataResultToFoundedDetails(
                     result,
                     index,
                     nameWithoutYear,
@@ -135,7 +131,7 @@ export class IMDBTitleSearchResolver implements ITitleSearchResolver {
         const moviesList: IFoundedTitleDetails[] = [];
         const { nameWithoutYear, requestedYear } = this.nameWithoutYearAndRequestedYearFromQuery;
         const $ = this.searchPageCheerio;
-        const queryName = this.queryName;
+        const { queryName } = this;
 
         // find rows of result (jquery like) and push it with proper format to result list
         $("[data-testid='find-results-section-title']")
@@ -152,13 +148,15 @@ export class IMDBTitleSearchResolver implements ITitleSearchResolver {
                     $this.find(".ipc-metadata-list-summary-item__tl").text()
                 );
                 let titleType: TitleMainType = TitleMainType.Movie;
-                if (/.*episode.*\s*$/i.test(desc)) {
+                if (/.*episode.*\s*$/iu.test(desc)) {
                     titleType = TitleMainType.SeriesEpisode;
-                } else if (/.*series.*\s*$/i.test(desc)) {
+                } else if (/.*series.*\s*$/iu.test(desc)) {
                     titleType = TitleMainType.Series;
                 }
                 const titleYear = Number(
-                    /-(\d{4})/.exec(desc)?.[1] || /(\d{4})/.exec(desc)?.[1] || ""
+                    /-(?<year>\d{4})/u.exec(desc)?.groups?.year ||
+                        /(?<year>\d{4})/u.exec(desc)?.groups?.year ||
+                        ""
                 );
                 const url = convertIMDBPathToIMDBUrl($this.find("a").first().attr("href"));
 
@@ -212,14 +210,16 @@ export class IMDBTitleSearchResolver implements ITitleSearchResolver {
                 const $movieTexts = $this.find("td:eq(1)");
                 const text = formatHTMLText($movieTexts.text());
                 const name = formatHTMLText($movieTexts.find("a").text());
-                const aka = formatHTMLText(/aka\s"(.+)"/.exec(text)?.[1]);
+                const aka = formatHTMLText(
+                    /aka\s"(?<alternateName>.+)"/u.exec(text)?.groups?.alternateName
+                );
                 let titleType: TitleMainType = TitleMainType.Movie;
-                if (/(.*episode.*)\s*$/i.test(text)) {
+                if (/.*episode.*\s*$/iu.test(text)) {
                     titleType = TitleMainType.SeriesEpisode;
-                } else if (/(.*series.*)\s*$/i.test(text)) {
+                } else if (/.*series.*\s*$/iu.test(text)) {
                     titleType = TitleMainType.Series;
                 }
-                const titleYear = Number(/(\d{4})/.exec(text)?.[1] || "");
+                const titleYear = Number(/(?<year>\d{4})/u.exec(text)?.groups?.year || "");
                 const url = convertIMDBPathToIMDBUrl($movieTexts.find("a").attr("href"));
 
                 // calculate match score - for sorting results
@@ -257,13 +257,13 @@ export class IMDBTitleSearchResolver implements ITitleSearchResolver {
         return moviesList.slice(0, 25);
     }
 
-    private convertNextDataResultToFoundedDetails(
+    private static convertNextDataResultToFoundedDetails(
         result: TitleSearchNextDataResult,
         index: number,
         nameWithoutYear: string,
         requestedYear: number | null
     ): IFoundedTitleDetails | undefined {
-        const listItem = result.listItem;
+        const { listItem } = result;
         if (!listItem) {
             return;
         }
@@ -285,7 +285,7 @@ export class IMDBTitleSearchResolver implements ITitleSearchResolver {
         if (releaseYear && requestedYear === releaseYear) {
             matchScore += 4;
         }
-        const titleType = this.mapTitleTypeIdToEnum(listItem.titleType?.id);
+        const titleType = IMDBTitleSearchResolver.mapTitleTypeIdToEnum(listItem.titleType?.id);
         if (titleType === TitleMainType.Movie || titleType === TitleMainType.Series) {
             matchScore += 3;
         }
@@ -305,7 +305,7 @@ export class IMDBTitleSearchResolver implements ITitleSearchResolver {
         };
     }
 
-    private mapTitleTypeIdToEnum(titleTypeId?: string): TitleMainType {
+    private static mapTitleTypeIdToEnum(titleTypeId?: string): TitleMainType {
         switch (titleTypeId) {
             case "tvSeries":
                 return TitleMainType.Series;

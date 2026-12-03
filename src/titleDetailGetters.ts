@@ -5,7 +5,8 @@ import type {
     ITitleDetailsResolverOptions,
 } from "./interfaces";
 import { IMDBTitleDetailsResolver } from "./resolvers/IMDBTitleDetailsResolver";
-import { type SearchTitleByNameOptions, searchTitleByName } from "./titleSearcher";
+import type { SearchTitleByNameOptions } from "./titleSearcher";
+import { searchTitleByName } from "./titleSearcher";
 import { convertIMDBTitleIdToUrl } from "./utils/convertIMDBTitleIdToUrl";
 import { guessSourceTypeByUrl } from "./utils/guessSourceTypeByUrl";
 
@@ -26,7 +27,9 @@ export async function getTitleDetailsByUrl(
     try {
         result = await resolver.getDetails(opts);
     } catch (e) {
-        throw new Error(`failed to get the result from IMDB : ${(e as Error).message}`);
+        throw new Error(`failed to get the result from IMDB : ${(e as Error).message}`, {
+            cause: e,
+        });
     }
     if (!result) {
         throw new Error(

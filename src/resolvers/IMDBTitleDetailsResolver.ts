@@ -132,6 +132,7 @@ export class IMDBTitleDetailsResolver implements ITitleDetailsResolver {
         }));
     }
 
+    // biome-ignore lint/style/useThisInClassMethods: Keep this public helper callable on resolver instances.
     extractSourceFromId(id: string): ISourceDetails {
         const idType = id.startsWith("tt") ? IMDBPathType.Title : IMDBPathType.Name;
         return {
@@ -141,6 +142,7 @@ export class IMDBTitleDetailsResolver implements ITitleDetailsResolver {
         };
     }
 
+    // biome-ignore lint/style/useThisInClassMethods: Keep this public helper callable on resolver instances.
     getEnumItemFromString<T extends object>(
         enumObject: T,
         value: string,
@@ -212,7 +214,7 @@ export class IMDBTitleDetailsResolver implements ITitleDetailsResolver {
     get casts(): ICastDetails[] {
         const titleStartYear = this.titleApiRawData.releaseYear?.year ?? 0;
         return (
-            this.titleApiRawData.casts.edges
+            this.titleApiRawData.casts?.edges
                 .map((i) => i.node)
                 .map((castNode) => {
                     const rawStartYear = castNode.episodeCredits?.yearRange?.year ?? 0;
@@ -327,7 +329,7 @@ export class IMDBTitleDetailsResolver implements ITitleDetailsResolver {
     }
 
     get quotes(): ITitleQuoteItem[] {
-        return this.titleApiRawData.quotes?.edges
+        return (this.titleApiRawData.quotes?.edges ?? [])
             .map((edge) => edge.node)
             .map((quote) => {
                 const lines =
@@ -344,7 +346,7 @@ export class IMDBTitleDetailsResolver implements ITitleDetailsResolver {
                             line: line.text,
                             stageDirection: line.stageDirection,
                         }))
-                        .filter((line) => (line.characters?.length ?? 0) > 0) ?? [];
+                        .filter((line) => line.characters.length > 0) ?? [];
 
                 return lines.length
                     ? {
@@ -427,10 +429,10 @@ export class IMDBTitleDetailsResolver implements ITitleDetailsResolver {
                 source: this.extractSourceFromId(i.id),
             })),
             ...(!!pImage?.width &&
-                !!pImage?.height && {
+                !!pImage.height && {
                     size: {
-                        width: pImage?.width,
-                        height: pImage?.height,
+                        width: pImage.width,
+                        height: pImage.height,
                     },
                 }),
             thumbnails: [],
@@ -451,6 +453,7 @@ export class IMDBTitleDetailsResolver implements ITitleDetailsResolver {
     }
 
     get ageCategoryTitle(): string {
+        // biome-ignore lint/suspicious/noUnnecessaryConditions: This getter also supports access before details are loaded.
         return this.titleApiRawData?.certificate?.rating ?? "";
     }
 

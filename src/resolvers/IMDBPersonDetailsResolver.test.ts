@@ -1,3 +1,4 @@
+import { describe, expect, it } from "@jest/globals";
 import dayjs from "dayjs";
 import type { IPerson } from "../interfaces";
 import { IMDBPersonDetailsResolver } from "./IMDBPersonDetailsResolver";

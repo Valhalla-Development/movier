@@ -1,4 +1,5 @@
-import { type Cheerio, type CheerioAPI, load as loadCheerio } from "cheerio";
+import type { Cheerio, CheerioAPI } from "cheerio";
+import { load as loadCheerio } from "cheerio";
 import dayjs from "dayjs";
 import type { Element } from "domhandler";
 import type { PersonApiDetailsInterface } from "../externalInterfaces/IMDBPersonApiDetailsInterface";
@@ -69,13 +70,14 @@ export class IMDBPersonDetailsResolver implements IPersonDetailsResolver {
         this.personApiDetails = apiResult as PersonApiDetailsInterface;
     }
 
+    // biome-ignore lint/style/useThisInClassMethods: Keep this public helper callable on resolver instances.
     addToPathOfUrl(
         originalPath: string,
         joinPath: string,
         query: { [key: string]: string } = {}
     ): string {
         const urlInstance = new URL(originalPath);
-        urlInstance.pathname = urlInstance.pathname.replace(/\/$/, "") + joinPath;
+        urlInstance.pathname = urlInstance.pathname.replace(/\/$/u, "") + joinPath;
         for (const key of Object.keys(query)) {
             urlInstance.searchParams.set(key, query[key]);
         }
@@ -188,7 +190,7 @@ export class IMDBPersonDetailsResolver implements IPersonDetailsResolver {
         });
 
         if (!knownForItems.length) {
-            const fallbackKnownFor = this.personApiDetails?.name?.credits?.edges
+            const fallbackKnownFor = this.personApiDetails.name?.credits?.edges
                 ?.filter((credit) => Boolean(credit.node?.title?.id))
                 .map((credit): IKnownForItem => {
                     const title = credit.node?.title;
@@ -238,6 +240,7 @@ export class IMDBPersonDetailsResolver implements IPersonDetailsResolver {
         return cacheDataManager.cacheAndReturnData(knownForItems);
     }
 
+    // biome-ignore lint/style/useThisInClassMethods: Keep this public helper callable on resolver instances.
     extractImageFullDetailsFromImgElement(
         thumbnailImgEl: Cheerio<Element>,
         type: ImageType = ImageType.Poster
@@ -266,6 +269,7 @@ export class IMDBPersonDetailsResolver implements IPersonDetailsResolver {
         };
     }
 
+    // biome-ignore lint/style/useThisInClassMethods: Keep this public helper callable on resolver instances.
     extractSourceDetailsFromAElement(
         aElement: Cheerio<Element>,
         sourceIdPrefix: string
@@ -286,7 +290,7 @@ export class IMDBPersonDetailsResolver implements IPersonDetailsResolver {
 
         let filmographyItems: IFilmographyItem[] = [];
         filmographyItems =
-            this.personApiDetails?.name?.credits?.edges?.map((credit): IFilmographyItem => {
+            this.personApiDetails.name?.credits?.edges?.map((credit): IFilmographyItem => {
                 const startYear =
                     credit.node?.episodeCredits?.yearRange?.year ??
                     credit.node?.title?.releaseYear?.year ??
@@ -360,10 +364,10 @@ export class IMDBPersonDetailsResolver implements IPersonDetailsResolver {
         return edges
             .map((edge) => edge.node)
             .filter((node): node is MediaIndexImageNode => !!node?.url)
-            .map((node) => this.createImageDetailsFromMediaIndexNode(node));
+            .map(IMDBPersonDetailsResolver.createImageDetailsFromMediaIndexNode);
     }
 
-    private createImageDetailsFromMediaIndexNode(node: MediaIndexImageNode): IImageDetails {
+    private static createImageDetailsFromMediaIndexNode(node: MediaIndexImageNode): IImageDetails {
         const title = node.caption?.plainText ?? "";
         const size =
             node.width && node.height
@@ -434,7 +438,7 @@ export class IMDBPersonDetailsResolver implements IPersonDetailsResolver {
             this.mainPageNextData?.props?.pageProps?.mainColumnData?.birthDate?.dateComponents ??
             this.mainPageNextData?.props?.pageProps?.aboveTheFold?.birthDate?.dateComponents;
         const birthDate =
-            birthDateRaw?.year && birthDateRaw?.month && birthDateRaw?.day
+            birthDateRaw?.year && birthDateRaw.month && birthDateRaw.day
                 ? dayjs(
                       `${birthDateRaw.year}-${birthDateRaw.month}-${birthDateRaw.day}`,
                       "YYYY-M-D"
@@ -466,7 +470,7 @@ export class IMDBPersonDetailsResolver implements IPersonDetailsResolver {
             this.personApiDetails.name?.deathDate?.dateComponents ??
             this.mainPageNextData?.props?.pageProps?.mainColumnData?.deathDate?.dateComponents ??
             this.mainPageNextData?.props?.pageProps?.aboveTheFold?.deathDate?.dateComponents;
-        return deathDateRaw?.year && deathDateRaw?.month && deathDateRaw?.day
+        return deathDateRaw?.year && deathDateRaw.month && deathDateRaw.day
             ? cacheDataManager.cacheAndReturnData(
                   dayjs(
                       `${deathDateRaw.year}-${deathDateRaw.month}-${deathDateRaw.day}`,

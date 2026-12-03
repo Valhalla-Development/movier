@@ -1,4 +1,5 @@
-import { type CheerioAPI, load as loadCheerio } from "cheerio";
+import type { CheerioAPI } from "cheerio";
+import { load as loadCheerio } from "cheerio";
 import { IMDB_TITLE_SEARCH_URL } from "../constants";
 import type { IFoundedPersonDetails, IPersonSearchResolver } from "../interfaces";
 import { IMDBPathType, Source } from "../literals";
@@ -58,7 +59,7 @@ export class IMDBPersonSearchResolver implements IPersonSearchResolver {
 
     get originalResultList(): IFoundedPersonDetails[] {
         const nextDataResults = this.originalResultListFromNextData;
-        if (nextDataResults?.length) {
+        if (nextDataResults.length) {
             return nextDataResults;
         }
         const $ = this.searchPageCheerio;
@@ -80,7 +81,7 @@ export class IMDBPersonSearchResolver implements IPersonSearchResolver {
             return [];
         }
         const mapped = results
-            .map((result, index) => this.mapNextDataResultToPerson(result, index))
+            .map(IMDBPersonSearchResolver.mapNextDataResultToPerson)
             .filter(Boolean) as IFoundedPersonDetails[];
         if (!mapped.length) {
             return [];
@@ -146,11 +147,11 @@ export class IMDBPersonSearchResolver implements IPersonSearchResolver {
         return cacheDataManager.cacheAndReturnData(result);
     }
 
-    private mapNextDataResultToPerson(
+    private static mapNextDataResultToPerson(
         result: PersonSearchNextDataResult,
         index: number
     ): IFoundedPersonDetails | undefined {
-        const listItem = result.listItem;
+        const { listItem } = result;
         if (!listItem) {
             return;
         }

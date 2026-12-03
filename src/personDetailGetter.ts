@@ -1,6 +1,7 @@
 import type { IFoundedPersonDetails, IPerson, IPersonDetailsResolver } from "./interfaces";
 import { IMDBPathType } from "./literals";
-import { type SearchPersonByNameOptions, searchPersonByName } from "./personSearcher";
+import type { SearchPersonByNameOptions } from "./personSearcher";
+import { searchPersonByName } from "./personSearcher";
 import { IMDBPersonDetailsResolver } from "./resolvers/IMDBPersonDetailsResolver";
 import { convertIMDBTitleIdToUrl } from "./utils/convertIMDBTitleIdToUrl";
 import { guessSourceTypeByUrl } from "./utils/guessSourceTypeByUrl";
@@ -19,7 +20,9 @@ export async function getPersonDetailsByUrl(titleUrl: string): Promise<IPerson> 
     try {
         result = await resolver.getDetails();
     } catch (e) {
-        throw new Error(`failed to get the result from IMDB : ${(e as Error).message}`);
+        throw new Error(`failed to get the result from IMDB : ${(e as Error).message}`, {
+            cause: e,
+        });
     }
     if (!result) {
         throw new Error(

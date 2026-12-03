@@ -66,7 +66,9 @@ export class TMDBTitleSearchResolver implements ITitleSearchResolver {
                 const aka = akaText === name ? "" : akaText;
                 const titleType =
                     item.media_type === "tv" ? TitleMainType.Series : TitleMainType.Movie;
-                const titleYear = this.extractYear(item.release_date ?? item.first_air_date);
+                const titleYear = TMDBTitleSearchResolver.extractYear(
+                    item.release_date ?? item.first_air_date
+                );
                 const url = convertIMDBTitleIdToUrl(imdbId);
                 return {
                     source: {
@@ -79,7 +81,7 @@ export class TMDBTitleSearchResolver implements ITitleSearchResolver {
                     titleYear,
                     url,
                     titleType,
-                    matchScore: this.calculateMatchScore({
+                    matchScore: TMDBTitleSearchResolver.calculateMatchScore({
                         index,
                         popularity: item.popularity ?? 0,
                         requestedYear,
@@ -102,22 +104,22 @@ export class TMDBTitleSearchResolver implements ITitleSearchResolver {
         nameWithoutYear: string;
         requestedYear: number | null;
     } {
-        const match = /^(.{1,150})\s(\d{4})\s*$/.exec(this.queryName);
+        const match = /^(?<name>.{1,150})\s(?<year>\d{4})\s*$/u.exec(this.queryName)?.groups;
         if (!match) {
             return { nameWithoutYear: this.queryName, requestedYear: null };
         }
         return {
-            nameWithoutYear: match[1],
-            requestedYear: Number(match[2]),
+            nameWithoutYear: match.name,
+            requestedYear: Number(match.year),
         };
     }
 
-    private extractYear(date?: string): number {
-        const year = Number(/^(\d{4})/.exec(date ?? "")?.[1] ?? "0");
+    private static extractYear(date?: string): number {
+        const year = Number(/^(?<year>\d{4})/u.exec(date ?? "")?.groups?.year ?? "0");
         return Number.isFinite(year) ? year : 0;
     }
 
-    private calculateMatchScore({
+    private static calculateMatchScore({
         index,
         popularity,
         requestedYear,
@@ -156,7 +158,6 @@ export class TMDBTitleSearchResolver implements ITitleSearchResolver {
             );
             return tvExternalIds.imdb_id ?? undefined;
         }
-        return;
     }
 }
 

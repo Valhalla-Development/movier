@@ -34,7 +34,7 @@ export interface IMDBTitleApiRawData {
             };
         }[];
     };
-    casts: {
+    casts?: {
         edges: {
             node: {
                 category?: {
@@ -66,7 +66,7 @@ export interface IMDBTitleApiRawData {
                 };
             };
         }[];
-    };
+    } | null;
     certificate?: {
         rating?: string;
     };
@@ -238,26 +238,28 @@ export interface IMDBTitleApiRawData {
             amount?: number;
         };
     };
-    quotes: {
+    quotes?: {
         edges: {
             node: {
                 isSpoiler?: boolean;
-                lines: {
-                    characters?: {
-                        character?: string;
-                        name?: {
-                            id: string;
-                            nameText: {
-                                text: string;
-                            };
-                        };
-                    }[];
-                    stageDirection?: string;
-                    text?: string;
-                }[];
+                lines?:
+                    | {
+                          characters?: {
+                              character?: string;
+                              name?: {
+                                  id: string;
+                                  nameText: {
+                                      text: string;
+                                  };
+                              };
+                          }[];
+                          stageDirection?: string;
+                          text?: string;
+                      }[]
+                    | null;
             };
         }[];
-    };
+    } | null;
     rankedLifetimeGross?: {
         boxOfficeAreaType?: {
             text: string;
