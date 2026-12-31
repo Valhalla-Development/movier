@@ -1,5 +1,4 @@
 import { describe, expect, it } from "bun:test";
-import dayjs from "dayjs";
 import type { IPerson } from "../interfaces";
 import { IMDBPersonDetailsResolver } from "./IMDBPersonDetailsResolver";
 
@@ -103,14 +102,14 @@ describe.skipIf(process.env.MOVIER_LIVE_TESTS !== "1")("test imdb name details r
                 expect(nameDetails.name).toBe(testData.name);
                 if (testData.birthDate) {
                     expect(nameDetails.birthDate).toBeInstanceOf(Date);
-                    expect(dayjs(nameDetails.birthDate).format("YYYY-MM-DD")).toBe(
-                        testData.birthDate
+                    expect(nameDetails.birthDate).toEqual(
+                        new Date(`${testData.birthDate}T00:00:00`)
                     );
                 }
                 if (testData.deathDate) {
                     expect(nameDetails.deathDate).toBeInstanceOf(Date);
-                    expect(dayjs(nameDetails.deathDate).format("YYYY-MM-DD")).toBe(
-                        testData.deathDate
+                    expect(nameDetails.deathDate).toEqual(
+                        new Date(`${testData.deathDate}T00:00:00`)
                     );
                 }
                 if (testData.birthPlace) {
