@@ -8,6 +8,7 @@ import {
     popularityBonus,
     prepareTMDBSearch,
     resolveTMDBResults,
+    searchResults,
     tmdbImageUrl,
 } from "../utils/tmdbSearch";
 
@@ -33,7 +34,7 @@ export class TMDBTitleSearchResolver implements ITitleSearchResolver {
         );
         const candidates: TMDBCandidate<IFoundedTitleDetails>[] = [];
         const query = nameWithoutYear.toLowerCase();
-        for (const item of Array.isArray(response?.results) ? response.results : []) {
+        for (const item of searchResults(response)) {
             if (!item) {
                 continue;
             }

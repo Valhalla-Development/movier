@@ -8,6 +8,7 @@ import {
     popularityBonus,
     prepareTMDBSearch,
     resolveTMDBResults,
+    searchResults,
     tmdbImageUrl,
 } from "../utils/tmdbSearch";
 
@@ -32,7 +33,7 @@ export class TMDBPersonSearchResolver implements IPersonSearchResolver {
         );
         const candidates: TMDBCandidate<IFoundedPersonDetails>[] = [];
         const query = search.query.toLowerCase();
-        for (const item of Array.isArray(response?.results) ? response.results : []) {
+        for (const item of searchResults(response)) {
             if (!(item && Number.isSafeInteger(item.id)) || item.id < 1) {
                 continue;
             }

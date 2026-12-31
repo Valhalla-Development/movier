@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, mock, spyOn } from "bun:test";
 import { TitleMainType } from "../literals";
+import { MovierError } from "../MovierError";
 import { searchPersonByName } from "../personSearcher";
 import * as client from "../requestClient";
 import { searchTitleByName } from "../titleSearcher";
@@ -137,6 +138,35 @@ describe("TMDB external ID resolution", () => {
         const result = await searchPersonByName("actor", { ...options, limit: 1 });
         expect(result).toMatchObject([{ name: "Actor 2" }]);
         expect(requests).toHaveBeenCalledTimes(4);
+    });
+
+    it("distinguishes invalid payloads from no matches", async () => {
+        spyOn(client, "tmdbGetRequest")
+            .mockResolvedValueOnce({})
+            .mockResolvedValueOnce({ results: "invalid" })
+            .mockResolvedValueOnce({ results: [] });
+        await expect(searchPersonByName("actor", options)).rejects.toMatchObject({
+            code: "INVALID_RESPONSE",
+        });
+        await expect(searchTitleByName("title", options)).rejects.toMatchObject({
+            code: "INVALID_RESPONSE",
+        });
+        expect(await searchTitleByName("title", options)).toEqual([]);
+    });
+
+    it("limits consecutive timeout batches without discarding successful matches", async () => {
+        const timeout = new MovierError("TIMEOUT", "Timed out");
+        const requests = searchRequests(people(25)).mockRejectedValue(timeout);
+        await expect(searchPersonByName("actor", { ...options, limit: 1 })).rejects.toBe(timeout);
+        expect(requests).toHaveBeenCalledTimes(3);
+        requests
+            .mockClear()
+            .mockResolvedValueOnce({ results: people(25) })
+            .mockRejectedValueOnce(timeout)
+            .mockResolvedValueOnce({ imdb_id: "nm2" });
+        const result = await searchPersonByName("actor", { ...options, limit: 2 });
+        expect(result.map((person) => person.source.sourceId)).toEqual(["nm2"]);
+        expect(requests).toHaveBeenCalledTimes(5);
     });
 
     it("reports an outage when no requests succeed", async () => {

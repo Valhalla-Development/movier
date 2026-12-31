@@ -1,6 +1,7 @@
 import { TMDB_IMAGE_BASE_URL } from "../constants";
 import type { IFoundedPersonDetails, IRequestOptions } from "../interfaces";
 import { IMDBPathType, Source } from "../literals";
+import { MovierError } from "../MovierError";
 import { tmdbGetRequest } from "../requestClient";
 import { convertIMDBTitleIdToUrl } from "./convertIMDBTitleIdToUrl";
 import { isIMDBId } from "./imdb";
@@ -42,6 +43,16 @@ export function prepareTMDBSearch(
     return { query, page, limit, token, request: { signal, timeoutMs } };
 }
 
+export function searchResults<T>(response: { results?: T[] } | null) {
+    if (!Array.isArray(response?.results)) {
+        throw new MovierError(
+            "INVALID_RESPONSE",
+            "TMDB search response is missing its result list"
+        );
+    }
+    return response.results;
+}
+
 export function tmdbImageUrl(path: unknown) {
     return typeof path === "string" && path.startsWith("/") ? TMDB_IMAGE_BASE_URL + path : "";
 }
@@ -78,6 +89,14 @@ function isFatalLookupError(error: unknown) {
     return error.status === 401 || error.status === 403 || error.status === 429;
 }
 
+function isUnavailable(result: PromiseSettledResult<unknown>) {
+    if (result.status !== "rejected" || !(result.reason instanceof MovierError)) {
+        return false;
+    }
+    const { code, status } = result.reason;
+    return code === "TIMEOUT" || code === "NETWORK_ERROR" || (status && status >= 500);
+}
+
 function rankCandidates<T extends { matchScore: number }>(
     candidates: { details: T; path: string }[]
 ) {
@@ -103,12 +122,16 @@ export async function resolveTMDBResults<T extends { matchScore: number }>(
     const results: (T & SourceFields)[] = [];
     const seen = new Set<string>();
     let firstError: unknown;
-    while (pending.length && results.length < options.limit) {
+    let failedBatches = 0;
+    while (pending.length && results.length < options.limit && failedBatches < 2) {
         const size = Math.min(MAX_CONCURRENT_LOOKUPS, options.limit - results.length);
         const batch = pending.splice(0, size);
         // biome-ignore lint/performance/noAwaitInLoops: Each batch depends on the number of usable IMDb IDs in the previous one.
         const ids = await Promise.allSettled(batch.map(([path]) => lookupIMDBId(path, options)));
         options.request.signal?.throwIfAborted();
+        // One transient failure can recover. Avoid waiting a full timeout for every
+        // remaining candidate during an outage, especially on single-result searches.
+        failedBatches = ids.every(isUnavailable) ? failedBatches + 1 : 0;
         for (const [index, id] of ids.entries()) {
             if (id.status === "rejected") {
                 if (isFatalLookupError(id.reason)) {
