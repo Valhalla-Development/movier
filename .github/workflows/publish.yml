@@ -25,5 +25,6 @@ jobs:
       - run: bun install --frozen-lockfile
       - run: bun run lint
       - run: bun run test
-      - run: npm run prepublish
+      - run: bun run build
+      - run: bun run test:package
       - run: npm publish --access public

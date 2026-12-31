@@ -1,7 +1,7 @@
 {
   "name": "@valhalladev/movier",
   "version": "4.2.2",
-  "description": "Javascript package for search and get details about IMDB movies and series",
+  "description": "Search TMDB and retrieve IMDb movie, series and person details in Node.js and Bun",
   "license": "MIT",
   "author": "Ragnar Lothbrok <ragnarlothbrokjr@proton.me> and Zoha banam <zoha.banam@gmail.com> (https://www.linkedin.com/in/zoha-banam)",
   "homepage": "https://github.com/Valhalla-Development/movier",
@@ -14,6 +14,23 @@
   },
   "main": "dist/src/index.js",
   "types": "dist/src/index.d.ts",
+  "exports": {
+    ".": {
+      "import": {
+        "types": "./dist/src/esm.d.mts",
+        "default": "./dist/src/esm.mjs"
+      },
+      "require": {
+        "types": "./dist/src/index.d.ts",
+        "default": "./dist/src/index.js"
+      },
+      "default": "./dist/src/index.js"
+    },
+    "./dist/src/*.js": "./dist/src/*.js",
+    "./dist/src/*.d.ts": "./dist/src/*.d.ts",
+    "./dist/src/*": "./dist/src/*.js",
+    "./*": "./*"
+  },
   "files": [
     "dist/src",
     "!dist/src/**/*.test.*"
@@ -30,9 +47,11 @@
   "scripts": {
     "test": "bun test --isolate",
     "test:live": "MOVIER_LIVE_TESTS=1 bun test --isolate IMDBTitleDetailsResolver.test.ts IMDBPersonDetailsResolver.test.ts",
-    "prepublish": "tsc",
-    "lint": "tsc --noEmit -p tsconfig.json && biome check --files-ignore-unknown=true --diagnostic-level=error --no-errors-on-unmatched src",
-    "lint:fix": "biome check --write --no-errors-on-unmatched --files-ignore-unknown=true src",
+    "build": "tsc -p tsconfig.build.json",
+    "prepublish": "npm run build",
+    "test:package": "node scripts/verifyPackage.mjs",
+    "lint": "tsc --noEmit -p tsconfig.json && biome check --files-ignore-unknown=true --diagnostic-level=error --no-errors-on-unmatched src scripts",
+    "lint:fix": "biome check --write --no-errors-on-unmatched --files-ignore-unknown=true src scripts",
     "type-check": "tsc --noEmit"
   },
   "dependencies": {

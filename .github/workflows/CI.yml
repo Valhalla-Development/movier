@@ -31,5 +31,6 @@ jobs:
       - run: bun install --frozen-lockfile
       - run: bun run lint
       - run: bun run test
-      - run: npm run prepublish
-      - run: node -e "require('.')"
+      - run: bun run build
+      - run: bun run test:package
+      - run: bun scripts/verifyPackage.mjs
