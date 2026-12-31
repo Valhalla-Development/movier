@@ -1,42 +1,17 @@
-import type {
-    IFoundedTitleDetails,
-    ITitle,
-    ITitleDetailsResolver,
-    ITitleDetailsResolverOptions,
-} from "./interfaces";
+import type { IFoundedTitleDetails, ITitle, ITitleDetailsResolverOptions } from "./interfaces";
+import { MovierError } from "./MovierError";
 import { IMDBTitleDetailsResolver } from "./resolvers/IMDBTitleDetailsResolver";
 import type { SearchTitleByNameOptions } from "./titleSearcher";
 import { searchTitleByName } from "./titleSearcher";
 import { convertIMDBTitleIdToUrl } from "./utils/convertIMDBTitleIdToUrl";
-import { guessSourceTypeByUrl } from "./utils/guessSourceTypeByUrl";
+import { normalizeIMDBUrl } from "./utils/imdb";
 
 export async function getTitleDetailsByUrl(
     titleUrl: string,
     opts?: ITitleDetailsResolverOptions
 ): Promise<ITitle> {
-    const sourceType = guessSourceTypeByUrl(titleUrl);
-    //  select the resolver
-    let resolver: ITitleDetailsResolver;
-    switch (sourceType) {
-        default:
-            resolver = new IMDBTitleDetailsResolver(titleUrl);
-    }
-
-    // get details from resolver
-    let result: ITitle | undefined;
-    try {
-        result = await resolver.getDetails(opts);
-    } catch (e) {
-        throw new Error(`failed to get the result from IMDB : ${(e as Error).message}`, {
-            cause: e,
-        });
-    }
-    if (!result) {
-        throw new Error(
-            "there was a problem in getting title details, title resolver returned empty data"
-        );
-    }
-    return result;
+    const url = normalizeIMDBUrl(titleUrl, "tt");
+    return await new IMDBTitleDetailsResolver(url).getDetails(opts);
 }
 
 export function getTitleDetailsByFoundedTitleDetails(
@@ -48,26 +23,30 @@ export function getTitleDetailsByFoundedTitleDetails(
 
 export async function getTitleDetailsByName(
     titleName: string,
-    { exactMatch = false, specificType, tmdbReadAccessToken }: SearchTitleByNameOptions = {},
+    search: SearchTitleByNameOptions = {},
     opts?: ITitleDetailsResolverOptions
 ): Promise<ITitle> {
-    const allResults = await searchTitleByName(titleName, {
-        exactMatch,
-        specificType,
-        tmdbReadAccessToken,
+    const [match] = await searchTitleByName(titleName, {
+        ...search,
+        limit: 1,
+        signal: search.signal ?? opts?.signal,
+        timeoutMs: search.timeoutMs ?? opts?.timeoutMs,
+        tmdbReadAccessToken: search.tmdbReadAccessToken ?? opts?.tmdbReadAccessToken,
     });
-    if (!allResults.length) {
-        throw new Error(`there wasn't any matched title with the given name : '${titleName}'`);
+    if (!match) {
+        throw new MovierError("NOT_FOUND", `No title matched '${titleName}'`);
     }
-    return getTitleDetailsByFoundedTitleDetails(allResults[0], {
+    return getTitleDetailsByFoundedTitleDetails(match, {
         ...opts,
-        tmdbReadAccessToken: opts?.tmdbReadAccessToken ?? tmdbReadAccessToken,
+        signal: opts?.signal ?? search.signal,
+        timeoutMs: opts?.timeoutMs ?? search.timeoutMs,
+        tmdbReadAccessToken: opts?.tmdbReadAccessToken ?? search.tmdbReadAccessToken,
     });
 }
 
-export function getTitleDetailsByIMDBId(
+export async function getTitleDetailsByIMDBId(
     titleId: string,
     opts?: ITitleDetailsResolverOptions
 ): Promise<ITitle> {
-    return getTitleDetailsByUrl(convertIMDBTitleIdToUrl(titleId), opts);
+    return await getTitleDetailsByUrl(convertIMDBTitleIdToUrl(titleId), opts);
 }

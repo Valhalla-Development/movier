@@ -1,57 +1,50 @@
-import type { IFoundedPersonDetails, IPerson, IPersonDetailsResolver } from "./interfaces";
+import type { IFoundedPersonDetails, IPerson, IRequestOptions } from "./interfaces";
 import { IMDBPathType } from "./literals";
+import { MovierError } from "./MovierError";
 import type { SearchPersonByNameOptions } from "./personSearcher";
 import { searchPersonByName } from "./personSearcher";
 import { IMDBPersonDetailsResolver } from "./resolvers/IMDBPersonDetailsResolver";
 import { convertIMDBTitleIdToUrl } from "./utils/convertIMDBTitleIdToUrl";
-import { guessSourceTypeByUrl } from "./utils/guessSourceTypeByUrl";
 
-export async function getPersonDetailsByUrl(titleUrl: string): Promise<IPerson> {
-    const sourceType = guessSourceTypeByUrl(titleUrl);
-    //  select the resolver
-    let resolver: IPersonDetailsResolver;
-    switch (sourceType) {
-        default:
-            resolver = new IMDBPersonDetailsResolver(titleUrl);
+export async function getPersonDetailsByUrl(
+    personUrl: string,
+    options?: IRequestOptions
+): Promise<IPerson> {
+    const resolver = new IMDBPersonDetailsResolver(personUrl);
+    const person = await resolver.getDetails(options);
+    if (!person) {
+        throw new MovierError("NOT_FOUND", `IMDb person ${resolver.sourceId} was not found`);
     }
-
-    // get details from resolver
-    let result: IPerson | undefined;
-    try {
-        result = await resolver.getDetails();
-    } catch (e) {
-        throw new Error(`failed to get the result from IMDB : ${(e as Error).message}`, {
-            cause: e,
-        });
-    }
-    if (!result) {
-        throw new Error(
-            "there was a problem in getting title details, title resolver returned empty data"
-        );
-    }
-    return result;
+    return person;
 }
 
 export function getPersonDetailsByFoundedPersonDetails(
-    foundedTitleDetails: IFoundedPersonDetails
+    foundedPersonDetails: IFoundedPersonDetails,
+    options?: IRequestOptions
 ): Promise<IPerson> {
-    return getPersonDetailsByUrl(foundedTitleDetails.url);
+    return getPersonDetailsByUrl(foundedPersonDetails.url, options);
 }
 
 export async function getPersonDetailsByName(
     personName: string,
-    { exactMatch = false, tmdbReadAccessToken }: SearchPersonByNameOptions = {}
+    options: SearchPersonByNameOptions = {}
 ): Promise<IPerson> {
-    const allResults = await searchPersonByName(personName, {
-        exactMatch,
-        tmdbReadAccessToken,
-    });
-    if (!allResults.length) {
-        throw new Error(`there wasn't any matched person with the given name : '${personName}'`);
+    const [match] = await searchPersonByName(personName, { ...options, limit: 1 });
+    if (!match) {
+        throw new MovierError("NOT_FOUND", `No person matched '${personName}'`);
     }
-    return getPersonDetailsByFoundedPersonDetails(allResults[0]);
+    return getPersonDetailsByFoundedPersonDetails(match, {
+        signal: options.signal,
+        timeoutMs: options.timeoutMs,
+    });
 }
 
-export function getPersonDetailsByIMDBId(personId: string): Promise<IPerson> {
-    return getPersonDetailsByUrl(convertIMDBTitleIdToUrl(personId, IMDBPathType.Name));
+export async function getPersonDetailsByIMDBId(
+    personId: string,
+    options?: IRequestOptions
+): Promise<IPerson> {
+    return await getPersonDetailsByUrl(
+        convertIMDBTitleIdToUrl(personId, IMDBPathType.Name),
+        options
+    );
 }

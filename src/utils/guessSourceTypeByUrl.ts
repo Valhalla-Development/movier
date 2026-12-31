@@ -1,9 +1,7 @@
-import { IMDB_BASE_URL } from "../constants";
 import { Source } from "../literals";
+import { isIMDBUrl } from "./imdb";
 
 export function guessSourceTypeByUrl(url: string) {
-    if (url.startsWith(IMDB_BASE_URL)) {
-        return Source.IMDB;
-    }
-    return Source.Unknown;
+    const parsed = URL.parse(url);
+    return parsed && isIMDBUrl(parsed) ? Source.IMDB : Source.Unknown;
 }
