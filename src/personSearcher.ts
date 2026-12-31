@@ -1,26 +1,14 @@
-import type { IFoundedPersonDetails, IPersonSearchResolver } from "./interfaces";
+import type { IFoundedPersonDetails } from "./interfaces";
 import { TMDBPersonSearchResolver } from "./resolvers/TMDBPersonSearchResolver";
+import type { TMDBSearchOptions } from "./utils/tmdbSearch";
 
-export interface SearchPersonByNameOptions {
+export interface SearchPersonByNameOptions extends TMDBSearchOptions {
     exactMatch?: boolean;
-    tmdbReadAccessToken?: string;
 }
 
-export async function searchPersonByName(
+export function searchPersonByName(
     queryName: string,
-    { exactMatch = false, tmdbReadAccessToken }: SearchPersonByNameOptions = {}
+    options: SearchPersonByNameOptions = {}
 ): Promise<IFoundedPersonDetails[]> {
-    if (!tmdbReadAccessToken?.trim()) {
-        const errorMessage =
-            "TMDB Read Access Token is required for person search. Create one at https://www.themoviedb.org/settings/api and pass it via { tmdbReadAccessToken }.";
-        console.error(errorMessage);
-        throw new Error(errorMessage);
-    }
-    const resolver: IPersonSearchResolver = new TMDBPersonSearchResolver(queryName, {
-        exactMatch,
-        tmdbReadAccessToken,
-    });
-
-    // get details from resolver
-    return await resolver.getResult();
+    return new TMDBPersonSearchResolver(queryName, options).getResult();
 }

@@ -1,168 +1,95 @@
-import { TMDB_IMAGE_BASE_URL } from "../constants";
 import type { IFoundedTitleDetails, ITitleSearchResolver } from "../interfaces";
-import { Source, TitleMainType } from "../literals";
+import { IMDBPathType, TitleMainType } from "../literals";
 import { tmdbGetRequest } from "../requestClient";
 import type { SearchTitleByNameOptions } from "../titleSearcher";
-import { convertIMDBTitleIdToUrl } from "../utils/convertIMDBTitleIdToUrl";
-import { formatHTMLText } from "../utils/formatHTMLText";
+import { parseTitleQuery, searchText } from "../utils/searchQuery";
+import type { TMDBCandidate } from "../utils/tmdbSearch";
+import {
+    popularityBonus,
+    prepareTMDBSearch,
+    resolveTMDBResults,
+    tmdbImageUrl,
+} from "../utils/tmdbSearch";
 
 export class TMDBTitleSearchResolver implements ITitleSearchResolver {
     private readonly queryName: string;
-    private readonly exactMatch: boolean;
-    private readonly specificType?: TitleMainType;
-    private readonly tmdbReadAccessToken: string;
+    private readonly options: SearchTitleByNameOptions;
 
-    constructor(
-        queryName: string,
-        {
-            exactMatch = false,
-            specificType,
-            tmdbReadAccessToken = "",
-        }: Omit<SearchTitleByNameOptions, never> = {}
-    ) {
+    constructor(queryName: string, options: SearchTitleByNameOptions = {}) {
         this.queryName = queryName;
-        this.exactMatch = exactMatch;
-        this.specificType = specificType;
-        this.tmdbReadAccessToken = tmdbReadAccessToken;
+        this.options = { ...options };
     }
 
     async getResult(): Promise<IFoundedTitleDetails[]> {
-        const { nameWithoutYear, requestedYear } = this.nameWithoutYearAndRequestedYearFromQuery;
-        const searchResponse = await tmdbGetRequest<TMDBMultiSearchResponse>(
+        const search = prepareTMDBSearch(this.queryName, this.options, "title");
+        const { nameWithoutYear, requestedYear } = parseTitleQuery(search.query, this.options.year);
+        const response = await tmdbGetRequest<{
+            results?: (TMDBMultiSearchResult | null)[];
+        } | null>(
             "/search/multi",
-            this.tmdbReadAccessToken,
-            {
-                query: nameWithoutYear,
-                page: 1,
+            search.token,
+            { query: nameWithoutYear, page: search.page },
+            search.request
+        );
+        const candidates: TMDBCandidate<IFoundedTitleDetails>[] = [];
+        const query = nameWithoutYear.toLowerCase();
+        for (const item of Array.isArray(response?.results) ? response.results : []) {
+            if (!item) {
+                continue;
             }
-        );
-        const searchItems = (searchResponse.results ?? [])
-            .filter((item) => item.media_type === "movie" || item.media_type === "tv")
-            .filter((item) => {
-                if (!this.exactMatch) {
-                    return true;
-                }
-                const itemName = formatHTMLText(item.title ?? item.name ?? "").toLowerCase();
-                return itemName === nameWithoutYear.toLowerCase();
-            })
-            .filter((item) => {
-                if (!this.specificType) {
-                    return true;
-                }
-                const mappedType =
-                    item.media_type === "tv" ? TitleMainType.Series : TitleMainType.Movie;
-                return mappedType === this.specificType;
-            })
-            .slice(0, 25);
-
-        const resolved = await Promise.all(
-            searchItems.map(async (item, index) => {
-                const imdbId = await this.getIMDBIdForResult(item);
-                if (!imdbId) {
-                    return;
-                }
-                const name = formatHTMLText(item.title ?? item.name ?? "");
-                const akaText = formatHTMLText(item.original_title ?? item.original_name ?? "");
-                const aka = akaText === name ? "" : akaText;
-                const titleType =
-                    item.media_type === "tv" ? TitleMainType.Series : TitleMainType.Movie;
-                const titleYear = TMDBTitleSearchResolver.extractYear(
-                    item.release_date ?? item.first_air_date
-                );
-                const url = convertIMDBTitleIdToUrl(imdbId);
-                return {
-                    source: {
-                        sourceId: imdbId,
-                        sourceType: Source.IMDB,
-                        sourceUrl: url,
-                    },
-                    name,
-                    aka,
-                    titleYear,
-                    url,
-                    titleType,
-                    matchScore: TMDBTitleSearchResolver.calculateMatchScore({
-                        index,
-                        popularity: item.popularity ?? 0,
-                        requestedYear,
-                        itemYear: titleYear,
-                        titleType,
-                    }),
-                    thumbnailImageUrl: item.poster_path
-                        ? `${TMDB_IMAGE_BASE_URL}${item.poster_path}`
-                        : "",
-                } as IFoundedTitleDetails;
-            })
-        );
-
-        return resolved
-            .filter((item): item is IFoundedTitleDetails => Boolean(item))
-            .sort((a, b) => b.matchScore - a.matchScore);
+            const candidate = this.buildCandidate(item, query, requestedYear, candidates.length);
+            if (candidate) {
+                candidates.push(candidate);
+            }
+        }
+        return resolveTMDBResults(candidates, IMDBPathType.Title, search);
     }
 
-    private get nameWithoutYearAndRequestedYearFromQuery(): {
-        nameWithoutYear: string;
-        requestedYear: number | null;
-    } {
-        const match = /^(?<name>.{1,150})\s(?<year>\d{4})\s*$/u.exec(this.queryName)?.groups;
-        if (!match) {
-            return { nameWithoutYear: this.queryName, requestedYear: null };
+    private buildCandidate(
+        item: TMDBMultiSearchResult,
+        query: string,
+        requestedYear: number | null,
+        index: number
+    ): TMDBCandidate<IFoundedTitleDetails> | undefined {
+        const { exactMatch, specificType, year } = this.options;
+        if (item.media_type !== "movie" && item.media_type !== "tv") {
+            return;
         }
+        if (!Number.isSafeInteger(item.id) || item.id < 1) {
+            return;
+        }
+        const titleType = item.media_type === "tv" ? TitleMainType.Series : TitleMainType.Movie;
+        if (specificType && titleType !== specificType) {
+            return;
+        }
+        const original = searchText(item.original_title ?? item.original_name);
+        const name = searchText(item.title ?? item.name) || original;
+        if (
+            !name ||
+            (exactMatch && name.toLowerCase() !== query && original.toLowerCase() !== query)
+        ) {
+            return;
+        }
+        const date = searchText(item.release_date ?? item.first_air_date);
+        const titleYear = Number(/^\d{4}/u.exec(date)?.[0] ?? 0);
+        if (year && titleYear !== year) {
+            return;
+        }
+        // A year in the query is a ranking hint. An explicit year is a strict filter.
+        const yearBonus = requestedYear && requestedYear === titleYear ? 4 : 0;
         return {
-            nameWithoutYear: match.name,
-            requestedYear: Number(match.year),
+            path: `/${item.media_type}/${item.id}`,
+            details: {
+                name,
+                aka: original === name ? "" : original,
+                titleYear,
+                titleType,
+                matchScore:
+                    Math.max(1, 20 - index) + yearBonus + 3 + popularityBonus(item.popularity, 10),
+                thumbnailImageUrl: tmdbImageUrl(item.poster_path),
+            },
         };
     }
-
-    private static extractYear(date?: string): number {
-        const year = Number(/^(?<year>\d{4})/u.exec(date ?? "")?.groups?.year ?? "0");
-        return Number.isFinite(year) ? year : 0;
-    }
-
-    private static calculateMatchScore({
-        index,
-        popularity,
-        requestedYear,
-        itemYear,
-        titleType,
-    }: {
-        index: number;
-        popularity: number;
-        requestedYear: number | null;
-        itemYear: number;
-        titleType: TitleMainType;
-    }): number {
-        let score = Math.max(1, 20 - index);
-        if (requestedYear && itemYear === requestedYear) {
-            score += 4;
-        }
-        if (titleType === TitleMainType.Movie || titleType === TitleMainType.Series) {
-            score += 3;
-        }
-        score += Math.min(10, Math.max(0, Math.round(popularity / 10)));
-        return score;
-    }
-
-    private async getIMDBIdForResult(result: TMDBMultiSearchResult): Promise<string | undefined> {
-        if (result.media_type === "movie") {
-            const movieExternalIds = await tmdbGetRequest<TMDBExternalIdsResponse>(
-                `/movie/${result.id}/external_ids`,
-                this.tmdbReadAccessToken
-            );
-            return movieExternalIds.imdb_id ?? undefined;
-        }
-        if (result.media_type === "tv") {
-            const tvExternalIds = await tmdbGetRequest<TMDBExternalIdsResponse>(
-                `/tv/${result.id}/external_ids`,
-                this.tmdbReadAccessToken
-            );
-            return tvExternalIds.imdb_id ?? undefined;
-        }
-    }
-}
-
-interface TMDBMultiSearchResponse {
-    results?: TMDBMultiSearchResult[];
 }
 
 interface TMDBMultiSearchResult {
@@ -176,8 +103,4 @@ interface TMDBMultiSearchResult {
     poster_path?: string | null;
     release_date?: string;
     title?: string;
-}
-
-interface TMDBExternalIdsResponse {
-    imdb_id?: string | null;
 }

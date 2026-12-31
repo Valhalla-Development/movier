@@ -1,29 +1,18 @@
-import type { IFoundedTitleDetails, ITitleSearchResolver } from "./interfaces";
+import type { IFoundedTitleDetails } from "./interfaces";
 import type { TitleMainType } from "./literals";
 import { TMDBTitleSearchResolver } from "./resolvers/TMDBTitleSearchResolver";
+import type { TMDBSearchOptions } from "./utils/tmdbSearch";
 
-export interface SearchTitleByNameOptions {
+export interface SearchTitleByNameOptions extends TMDBSearchOptions {
     exactMatch?: boolean;
     specificType?: TitleMainType;
-    tmdbReadAccessToken?: string;
+    /** Filter by release year. Set null to keep a trailing year in the title literally. */
+    year?: number | null;
 }
 
-export async function searchTitleByName(
+export function searchTitleByName(
     queryName: string,
-    { exactMatch = false, specificType, tmdbReadAccessToken }: SearchTitleByNameOptions = {}
+    options: SearchTitleByNameOptions = {}
 ): Promise<IFoundedTitleDetails[]> {
-    if (!tmdbReadAccessToken?.trim()) {
-        const errorMessage =
-            "TMDB Read Access Token is required for title search. Create one at https://www.themoviedb.org/settings/api and pass it via { tmdbReadAccessToken }.";
-        console.error(errorMessage);
-        throw new Error(errorMessage);
-    }
-    const resolver: ITitleSearchResolver = new TMDBTitleSearchResolver(queryName, {
-        exactMatch,
-        specificType,
-        tmdbReadAccessToken,
-    });
-
-    // get details from resolver
-    return await resolver.getResult();
+    return new TMDBTitleSearchResolver(queryName, options).getResult();
 }
