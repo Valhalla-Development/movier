@@ -1,8 +1,10 @@
-import type { Cheerio, CheerioAPI } from "cheerio";
-import { load as loadCheerio } from "cheerio";
-import dayjs from "dayjs";
-import type { Element } from "domhandler";
-import type { PersonApiDetailsInterface } from "../externalInterfaces/IMDBPersonApiDetailsInterface";
+import type {
+    Character,
+    FluffyTitle,
+    PersonApiDetailsInterface,
+    PrimaryImage,
+    YearRange,
+} from "../externalInterfaces/IMDBPersonApiDetailsInterface";
 import type { PersonDetailsNextData } from "../externalInterfaces/IMDBPersonNextDataInterface";
 import { personDetailsQuery } from "../gql/personDetailsQuery";
 import type {
@@ -12,9 +14,11 @@ import type {
     IPerson,
     IPersonalDetailItem,
     IPersonDetailsResolver,
+    IRequestOptions,
     ISourceDetails,
 } from "../interfaces";
-import { IMDBPathType, ImageType, Language, Source, TitleMainType } from "../literals";
+import { IMDBPathType, ImageType, Language, Source } from "../literals";
+import { MovierError } from "../MovierError";
 import { getRequest, graphqlRequest } from "../requestClient";
 import { convertIMDBPathToIMDBUrl } from "../utils/convertIMDBPathToIMDBUrl";
 import { convertIMDBTitleIdToUrl } from "../utils/convertIMDBTitleIdToUrl";
@@ -22,52 +26,143 @@ import { extractIMDBIdFromUrl } from "../utils/extractIMDBIdFromUrl";
 import { extractNextDataFromHTML } from "../utils/extractNextDataFromHTML";
 import { formatHTMLText } from "../utils/formatHTMLText";
 import { getIMDBFullSizeImageFromThumbnailUrl } from "../utils/getIMDBFullSizeImageFromThumbnailUrl";
-import { ResolverCacheManager } from "../utils/ResolverCacheManager";
+import type { HtmlNode } from "../utils/html";
+import { attr, elements, parseHTML, textContent } from "../utils/html";
+import { getDate, getTitleType, isIMDBId, normalizeIMDBUrl } from "../utils/imdb";
+
+// Partial page payloads can include an empty object in place of a connection's edges.
+function rows<T>(value?: T[]): T[] {
+    return Array.isArray(value) ? value : [];
+}
+
+function text(value: unknown): string {
+    return typeof value === "string" ? value.trim() : "";
+}
+
+function titleSource(sourceId: string): ISourceDetails {
+    return {
+        sourceId,
+        sourceType: Source.IMDB,
+        sourceUrl: convertIMDBTitleIdToUrl(sourceId, IMDBPathType.Title),
+    };
+}
+
+function creditYears(episodes?: YearRange | null, release?: YearRange | null) {
+    const startYear = episodes?.year ?? release?.year ?? 0;
+    // A guest appearance can cover only a single year of a long-running series.
+    const endYear = episodes?.year ? episodes.endYear : release?.endYear;
+    return { startYear, endYear: endYear ?? startYear };
+}
+
+function roleNames(characters?: (Character | null)[]): string[] {
+    return rows(characters)
+        .map((character) => text(character?.name))
+        .filter(Boolean);
+}
+
+function imageDetails(image: PrimaryImage | null | undefined, type: ImageType): IImageDetails {
+    return {
+        isThumbnail: false,
+        sourceType: Source.IMDB,
+        title: image?.caption?.plainText ?? "",
+        type,
+        url: image?.url ?? "",
+        ...(image?.width &&
+            image.height && {
+                size: { width: image.width, height: image.height },
+            }),
+        thumbnails: [],
+    };
+}
+
+type CreditTitle = Pick<
+    FluffyTitle,
+    "id" | "titleText" | "originalTitleText" | "releaseYear" | "primaryImage"
+>;
+
+function addKnownFor(
+    items: Map<string, IKnownForItem>,
+    title: CreditTitle | null | undefined,
+    role: string,
+    years?: YearRange | null
+) {
+    if (!title) {
+        return;
+    }
+    const { id } = title;
+    const name = text(title.titleText?.text) || text(title.originalTitleText?.text);
+    if (!(name && isIMDBId(id, "tt")) || items.has(id)) {
+        return;
+    }
+    items.set(id, {
+        name,
+        role,
+        ...creditYears(years, title.releaseYear),
+        posterImage: imageDetails(title.primaryImage, ImageType.Poster),
+        source: titleSource(id),
+    });
+}
 
 export class IMDBPersonDetailsResolver implements IPersonDetailsResolver {
     private readonly url: string;
-    private readonly resolverCacheManager = new ResolverCacheManager();
+    private mainPage?: HtmlNode;
+    private mediaIndexPage?: HtmlNode;
+    private mainPageNextData?: PersonDetailsNextData;
     private mediaIndexNextData?: MediaIndexNextData;
-    // cheerio loaded instances
-    private mainPageCheerio!: CheerioAPI;
-    private mediaIndexPageCheerio!: CheerioAPI;
-
-    private mainPageNextData: PersonDetailsNextData = {};
-    private personApiDetails: PersonApiDetailsInterface = {};
+    private personApiDetails?: PersonApiDetailsInterface;
 
     constructor(url: string) {
-        this.url = url;
+        this.url = normalizeIMDBUrl(url, "nm");
     }
 
-    async getDetails(): Promise<IPerson | undefined> {
-        await Promise.all([
-            this.getMainPageHTMLData(),
-            this.getPersonDetailsFromApi(),
-            this.getMediaIndexPageHTMLData(),
+    async getDetails(options?: IRequestOptions): Promise<IPerson | undefined> {
+        options?.signal?.throwIfAborted();
+        // IMDb can serve the API while either HTML page is unavailable, or vice versa.
+        const [page, api] = await Promise.allSettled([
+            this.getMainPageHTMLData(options),
+            this.getPersonDetailsFromApi(options),
+            this.getMediaIndexPageHTMLData(options),
         ]);
+        options?.signal?.throwIfAborted();
+        if (!this.name) {
+            if (api.status === "rejected") {
+                throw api.reason;
+            }
+            if (this.personApiDetails?.name === null) {
+                return;
+            }
+            if (page.status === "rejected") {
+                throw page.reason;
+            }
+            throw new MovierError("INVALID_RESPONSE", "IMDb returned a person without a name");
+        }
         return this.generateReturnDetailsData();
     }
 
-    async getMainPageHTMLData() {
-        const apiResult = await getRequest(this.url);
-        this.mainPageCheerio = loadCheerio(apiResult.data);
-        const nextDataString = this.mainPageCheerio("#__NEXT_DATA__")?.html()?.trim() || "{}";
-
-        this.mainPageNextData = JSON.parse(nextDataString);
+    async getMainPageHTMLData(options?: IRequestOptions) {
+        this.mainPage = undefined;
+        this.mainPageNextData = undefined;
+        const response = await getRequest(this.url, undefined, options);
+        this.mainPage = parseHTML(response.data);
+        this.mainPageNextData = extractNextDataFromHTML<PersonDetailsNextData>(this.mainPage);
     }
 
-    async getMediaIndexPageHTMLData() {
+    async getMediaIndexPageHTMLData(options?: IRequestOptions) {
+        this.mediaIndexPage = undefined;
+        this.mediaIndexNextData = undefined;
         const url = this.addToPathOfUrl(this.url, "/mediaindex");
-        const apiResult = await getRequest(url);
-        this.mediaIndexPageCheerio = loadCheerio(apiResult.data);
-        this.mediaIndexNextData = extractNextDataFromHTML<MediaIndexNextData>(apiResult.data);
+        const response = await getRequest(url, undefined, options);
+        this.mediaIndexPage = parseHTML(response.data);
+        this.mediaIndexNextData = extractNextDataFromHTML<MediaIndexNextData>(this.mediaIndexPage);
     }
 
-    async getPersonDetailsFromApi() {
-        const apiResult = await graphqlRequest(personDetailsQuery, {
-            id: this.sourceId,
-        });
-        this.personApiDetails = apiResult as PersonApiDetailsInterface;
+    async getPersonDetailsFromApi(options?: IRequestOptions) {
+        this.personApiDetails = undefined;
+        this.personApiDetails = await graphqlRequest<PersonApiDetailsInterface>(
+            personDetailsQuery,
+            { id: this.sourceId },
+            options
+        );
     }
 
     // biome-ignore lint/style/useThisInClassMethods: Keep this public helper callable on resolver instances.
@@ -84,8 +179,8 @@ export class IMDBPersonDetailsResolver implements IPersonDetailsResolver {
         return urlInstance.href;
     }
 
-    generateReturnDetailsData(): IPerson | undefined {
-        const result: IPerson = {
+    generateReturnDetailsData(): IPerson {
+        return {
             detailsLang: Language.English,
             mainSource: this.mainSourceDetails,
             name: this.name,
@@ -100,398 +195,271 @@ export class IMDBPersonDetailsResolver implements IPersonDetailsResolver {
             deathDate: this.deathDate,
             deathPlace: this.deathPlace,
         };
-        return result;
+    }
+
+    private get page() {
+        return this.mainPageNextData?.props?.pageProps;
     }
 
     get mainSourceDetails(): ISourceDetails {
-        const cacheDataManager = this.resolverCacheManager.load("mainSourceDetails");
-        if (cacheDataManager.hasData) {
-            return cacheDataManager.data as ISourceDetails;
-        }
-        return cacheDataManager.cacheAndReturnData({
-            sourceId: this.sourceId,
-            sourceType: Source.IMDB,
-            sourceUrl: this.url,
-        });
+        return { sourceId: this.sourceId, sourceType: Source.IMDB, sourceUrl: this.url };
     }
 
     get sourceId(): string {
-        const cacheDataManager = this.resolverCacheManager.load("sourceId");
-        if (cacheDataManager.hasData) {
-            return cacheDataManager.data as string;
-        }
-        return cacheDataManager.cacheAndReturnData(extractIMDBIdFromUrl(this.url, "nm"));
+        return extractIMDBIdFromUrl(this.url, "nm");
     }
 
     get name(): string {
-        const cacheDataManager = this.resolverCacheManager.load("name");
-        if (cacheDataManager.hasData) {
-            return cacheDataManager.data as string;
-        }
-        const name = formatHTMLText(
-            this.personApiDetails.name?.nameText?.text ??
-                this.mainPageNextData.props?.pageProps?.aboveTheFold?.nameText?.text
+        return formatHTMLText(
+            text(this.personApiDetails?.name?.nameText?.text) ||
+                text(this.page?.aboveTheFold?.nameText?.text) ||
+                text(this.page?.mainColumnData?.nameText?.text)
         );
-
-        return cacheDataManager.cacheAndReturnData(name);
     }
 
     get miniBio(): string[] {
-        const cacheDataManager = this.resolverCacheManager.load("miniBio");
-        if (cacheDataManager.hasData) {
-            return cacheDataManager.data as string[];
-        }
-        const miniBioFullText = this.personApiDetails.name?.bio?.text?.plainText ?? "";
-        const miniBioParts = miniBioFullText.split("\n").filter(Boolean);
-
-        return cacheDataManager.cacheAndReturnData(miniBioParts);
+        const bio =
+            text(this.personApiDetails?.name?.bio?.text?.plainText) ||
+            text(this.page?.aboveTheFold?.bio?.text?.plainText);
+        return bio
+            .split(/\r?\n/u)
+            .map((line) => line.trim())
+            .filter(Boolean);
     }
 
     get knownFor(): IKnownForItem[] {
-        const cacheDataManager = this.resolverCacheManager.load("knownFor");
-        if (cacheDataManager.hasData) {
-            return cacheDataManager.data as IKnownForItem[];
+        const items = new Map<string, IKnownForItem>();
+        // The curated list is independent of the order of the full filmography.
+        for (const edge of rows(this.page?.mainColumnData?.knownFor?.edges)) {
+            const node = edge?.node;
+            const role =
+                roleNames(node?.summary?.principalCharacters)[0] ||
+                roleNames(node?.credit?.characters)[0] ||
+                text(node?.summary?.principalCategory?.text).toLowerCase() ||
+                text(node?.credit?.category?.text).toLowerCase();
+            addKnownFor(
+                items,
+                node?.title,
+                role,
+                node?.summary?.yearRange ?? node?.credit?.episodeCredits?.yearRange
+            );
+        }
+        if (items.size) {
+            return [...items.values()];
         }
 
-        const knownForItems: IKnownForItem[] = [];
-        const $ = this.mainPageCheerio;
-        const knownForContainerElements = $("[data-testid='nm_flmg_kwn_for'] .ipc-list-card--span");
-        knownForContainerElements.each((_i, el) => {
-            const years = $(el)
-                .find(
-                    ".ipc-primary-image-list-card__content-bottom .ipc-primary-image-list-card__secondary-text"
-                )
-                .text()
-                .trim()
-                .split(" ")[0]
-                .split("–")
-                .map(Number);
-            const thumbnailImgEl = $(el).find("img").first();
-            knownForItems.push({
-                name: formatHTMLText(
-                    $(el).find(".ipc-primary-image-list-card__title").first().text()
-                ),
-                role: formatHTMLText(
-                    $(el)
-                        .find(
-                            ".ipc-primary-image-list-card__content-mid-bottom .ipc-primary-image-list-card__secondary-text"
-                        )
-                        .first()
-                        .text()
-                ),
-                startYear: years[0],
-                endYear: years[1] ?? years[0],
-                posterImage: this.extractImageFullDetailsFromImgElement(thumbnailImgEl),
-                source: this.extractSourceDetailsFromAElement(
-                    $(el).find("a.ipc-lockup-overlay").first(),
-                    "tt"
-                ),
-            });
-        });
-
-        if (!knownForItems.length) {
-            const fallbackKnownFor = this.personApiDetails.name?.credits?.edges
-                ?.filter((credit) => Boolean(credit.node?.title?.id))
-                .map((credit): IKnownForItem => {
-                    const title = credit.node?.title;
-                    const sourceId = title?.id ?? "";
-                    const startYear =
-                        credit.node?.episodeCredits?.yearRange?.year ??
-                        title?.releaseYear?.year ??
-                        0;
-                    const endYear =
-                        credit.node?.episodeCredits?.yearRange?.endYear ??
-                        title?.releaseYear?.endYear ??
-                        startYear;
-                    const primaryImage = title?.primaryImage;
-                    const primaryImageUrl = primaryImage?.url ?? "";
-                    return {
-                        name: title?.originalTitleText?.text ?? "",
-                        role:
-                            credit.node?.characters?.[0]?.name ??
-                            credit.node?.category?.text?.toLocaleLowerCase() ??
-                            "",
-                        startYear,
-                        endYear,
-                        posterImage: {
-                            isThumbnail: false,
-                            sourceType: Source.IMDB,
-                            title: primaryImage?.caption?.plainText ?? "",
-                            type: ImageType.Poster,
-                            url: primaryImageUrl,
-                            thumbnails: [],
-                        },
-                        source: {
-                            sourceId,
-                            sourceType: Source.IMDB,
-                            sourceUrl: convertIMDBTitleIdToUrl(sourceId, IMDBPathType.Title),
-                        },
-                    };
-                })
-                .filter((item): item is IKnownForItem => !!item.name.length)
-                .filter(
-                    (item, index, arr) =>
-                        arr.findIndex((i) => i.source.sourceId === item.source.sourceId) === index
-                )
-                .slice(0, 4);
-            knownForItems.push(...(fallbackKnownFor ?? []));
+        const cards = this.knownForFromHTML();
+        if (cards.length) {
+            return cards;
         }
 
-        return cacheDataManager.cacheAndReturnData(knownForItems);
+        for (const edge of rows(this.personApiDetails?.name?.credits?.edges)) {
+            const credit = edge?.node;
+            const role =
+                roleNames(credit?.characters)[0] || text(credit?.category?.text).toLowerCase();
+            addKnownFor(items, credit?.title, role, credit?.episodeCredits?.yearRange);
+            if (items.size === 4) {
+                break;
+            }
+        }
+        return [...items.values()];
     }
 
-    // biome-ignore lint/style/useThisInClassMethods: Keep this public helper callable on resolver instances.
-    extractImageFullDetailsFromImgElement(
-        thumbnailImgEl: Cheerio<Element>,
-        type: ImageType = ImageType.Poster
-    ): IImageDetails {
-        const thumbnailUrl = thumbnailImgEl.attr("src");
+    private knownForFromHTML(): IKnownForItem[] {
+        const container = elements(this.mainPage).find(
+            (el) => attr(el, "data-testid") === "nm_flmg_kwn_for"
+        );
+        const items = new Map<string, IKnownForItem>();
+        for (const card of elements(container, undefined, "ipc-list-card--span")) {
+            const [link] = elements(card, "a", "ipc-lockup-overlay");
+            const href = convertIMDBPathToIMDBUrl(attr(link, "href"));
+            const id = extractIMDBIdFromUrl(href, "tt");
+            const name = formatHTMLText(
+                textContent(elements(card, undefined, "ipc-primary-image-list-card__title")[0])
+            );
+            if (!(name && isIMDBId(id, "tt")) || items.has(id)) {
+                continue;
+            }
+            const info = (part: string) => {
+                const [block] = elements(
+                    card,
+                    undefined,
+                    `ipc-primary-image-list-card__content-${part}`
+                );
+                return formatHTMLText(
+                    textContent(
+                        elements(block, undefined, "ipc-primary-image-list-card__secondary-text")[0]
+                    )
+                );
+            };
+            const years = info("bottom").match(
+                /\b(?<start>\d{4})(?:\s*[-–]\s*(?<end>\d{4}))?/u
+            )?.groups;
+            const startYear = Number(years?.start ?? 0);
+            items.set(id, {
+                name,
+                role: info("mid-bottom"),
+                startYear,
+                endYear: Number(years?.end ?? startYear),
+                posterImage: IMDBPersonDetailsResolver.imageFromElement(
+                    elements(card, "img")[0],
+                    ImageType.Poster
+                ),
+                source: titleSource(id),
+            });
+        }
+        return [...items.values()];
+    }
 
-        return {
-            isThumbnail: false,
-            sourceType: Source.IMDB,
-            title: thumbnailImgEl.attr("alt") ?? "",
-            type,
-            url: getIMDBFullSizeImageFromThumbnailUrl(thumbnailUrl),
-            thumbnails: [
+    private static imageFromElement(element: HtmlNode | undefined, type: ImageType): IImageDetails {
+        const url = attr(element, "src") || attr(element, "data-src") || "";
+        const title = attr(element, "alt") ?? "";
+        const image = imageDetails(
+            { url: getIMDBFullSizeImageFromThumbnailUrl(url), caption: { plainText: title } },
+            type
+        );
+        if (image.url) {
+            image.thumbnails = [
                 {
                     isThumbnail: true,
                     sourceType: Source.IMDB,
-                    title: thumbnailImgEl.attr("alt") ?? "",
+                    title,
                     type,
-                    url: thumbnailUrl ?? "",
+                    url,
                     size: {
-                        width: Number(thumbnailImgEl.attr("width")) || 0,
-                        height: Number(thumbnailImgEl.attr("height")) || 0,
+                        width: Number(attr(element, "width")) || 0,
+                        height: Number(attr(element, "height")) || 0,
                     },
                 },
-            ],
-        };
-    }
-
-    // biome-ignore lint/style/useThisInClassMethods: Keep this public helper callable on resolver instances.
-    extractSourceDetailsFromAElement(
-        aElement: Cheerio<Element>,
-        sourceIdPrefix: string
-    ): ISourceDetails {
-        const sourceUrl = convertIMDBPathToIMDBUrl(aElement.attr("href"));
-        return {
-            sourceType: Source.IMDB,
-            sourceUrl,
-            sourceId: extractIMDBIdFromUrl(sourceUrl, sourceIdPrefix),
-        };
+            ];
+        }
+        return image;
     }
 
     get filmography(): IFilmographyItem[] {
-        const cacheDataManager = this.resolverCacheManager.load("filmography");
-        if (cacheDataManager.hasData) {
-            return cacheDataManager.data as IFilmographyItem[];
+        const items: IFilmographyItem[] = [];
+        for (const edge of rows(this.personApiDetails?.name?.credits?.edges)) {
+            const credit = edge?.node;
+            const title = credit?.title;
+            const name = text(title?.originalTitleText?.text) || text(title?.titleText?.text);
+            if (!(name && isIMDBId(title?.id, "tt"))) {
+                continue;
+            }
+            items.push({
+                category: text(credit?.category?.text).toLowerCase(),
+                ...creditYears(credit?.episodeCredits?.yearRange, title.releaseYear),
+                name,
+                productionStatus: title.productionStatus?.currentProductionStage?.id ?? "",
+                roles: roleNames(credit?.characters),
+                source: titleSource(title.id),
+                type: getTitleType(title.titleType?.id),
+            });
         }
-
-        let filmographyItems: IFilmographyItem[] = [];
-        filmographyItems =
-            this.personApiDetails.name?.credits?.edges?.map((credit): IFilmographyItem => {
-                const startYear =
-                    credit.node?.episodeCredits?.yearRange?.year ??
-                    credit.node?.title?.releaseYear?.year ??
-                    0;
-                return {
-                    category: credit.node?.category?.text?.toLocaleLowerCase() ?? "",
-                    endYear: credit.node?.episodeCredits?.yearRange?.endYear ?? startYear,
-                    name: credit.node?.title?.originalTitleText?.text ?? "",
-                    productionStatus:
-                        credit.node?.title?.productionStatus?.currentProductionStage?.id ?? "",
-                    roles: credit.node?.characters?.map((i) => i.name ?? "") ?? [],
-                    source: {
-                        sourceId: credit.node?.title?.id ?? "",
-                        sourceType: Source.IMDB,
-                        sourceUrl: convertIMDBTitleIdToUrl(
-                            credit.node?.title?.id ?? "",
-                            IMDBPathType.Title
-                        ),
-                    },
-                    startYear,
-                    type: TitleMainType.Movie,
-                };
-            }) ?? [];
-
-        return cacheDataManager.cacheAndReturnData(filmographyItems);
+        return items;
     }
 
     get profileImage(): IImageDetails | undefined {
-        const cacheDataManager = this.resolverCacheManager.load("profileImage");
-        if (cacheDataManager.hasData) {
-            return cacheDataManager.data as IImageDetails;
-        }
-
-        const primaryImage = this.personApiDetails.name?.primaryImage;
-        const imageDetails = {
-            isThumbnail: false,
-            sourceType: Source.IMDB,
-            title: primaryImage?.caption?.plainText ?? "",
-            type: ImageType.Poster,
-            url: primaryImage?.url ?? "",
-            thumbnails: [],
-        };
-
-        return cacheDataManager.cacheAndReturnData(imageDetails);
+        const image = [
+            this.personApiDetails?.name?.primaryImage,
+            this.page?.aboveTheFold?.primaryImage,
+            this.page?.mainColumnData?.primaryImage,
+        ].find((candidate) => candidate?.url);
+        return image ? imageDetails(image, ImageType.ProfileImage) : undefined;
     }
 
     get allImages(): IImageDetails[] {
-        const cacheDataManager = this.resolverCacheManager.load("allImages");
-        if (cacheDataManager.hasData) {
-            return cacheDataManager.data as IImageDetails[];
-        }
-        const imagesFromNextData = this.getImagesFromMediaIndexNextData();
-        if (imagesFromNextData.length) {
-            return cacheDataManager.cacheAndReturnData(imagesFromNextData);
-        }
-        const $ = this.mediaIndexPageCheerio;
-        const images: IImageDetails[] = [];
-        $(".image-item-wrapper img.ipc-image").each((_i, el) => {
-            images.push(this.extractImageFullDetailsFromImgElement($(el), ImageType.Other));
-        });
-
-        return cacheDataManager.cacheAndReturnData(images);
-    }
-
-    private getImagesFromMediaIndexNextData(): IImageDetails[] {
         const edges =
             this.mediaIndexNextData?.props?.pageProps?.contentData?.data?.name?.all_images?.edges;
-        if (!(Array.isArray(edges) && edges.length)) {
-            return [];
+        const images = new Map<string, IImageDetails>();
+        for (const edge of rows(edges)) {
+            const node = edge?.node;
+            if (!node?.url || images.has(node.url)) {
+                continue;
+            }
+            const image = imageDetails(node, ImageType.Other);
+            image.thumbnails = [{ ...image, isThumbnail: true, thumbnails: undefined }];
+            images.set(node.url, image);
         }
-        return edges
-            .map((edge) => edge.node)
-            .filter((node): node is MediaIndexImageNode => !!node?.url)
-            .map(IMDBPersonDetailsResolver.createImageDetailsFromMediaIndexNode);
-    }
-
-    private static createImageDetailsFromMediaIndexNode(node: MediaIndexImageNode): IImageDetails {
-        const title = node.caption?.plainText ?? "";
-        const size =
-            node.width && node.height
-                ? {
-                      width: node.width,
-                      height: node.height,
-                  }
-                : undefined;
-        const thumbnail: IImageDetails = {
-            isThumbnail: true,
-            sourceType: Source.IMDB,
-            title,
-            type: ImageType.Other,
-            url: node.url,
-            size,
-        };
-        return {
-            isThumbnail: false,
-            sourceType: Source.IMDB,
-            title,
-            type: ImageType.Other,
-            url: node.url,
-            size,
-            thumbnails: [thumbnail],
-        };
+        if (!images.size) {
+            for (const wrapper of elements(this.mediaIndexPage, undefined, "image-item-wrapper")) {
+                const [element] = elements(wrapper, "img", "ipc-image");
+                const image = IMDBPersonDetailsResolver.imageFromElement(element, ImageType.Other);
+                if (image.url) {
+                    images.set(image.url, image);
+                }
+            }
+        }
+        if (!images.size) {
+            for (const edge of rows(this.page?.mainColumnData?.images?.edges)) {
+                const image = edge?.node;
+                if (image?.url) {
+                    images.set(image.url, imageDetails(image, ImageType.Other));
+                }
+            }
+        }
+        return [...images.values()];
     }
 
     get personalDetails(): IPersonalDetailItem[] {
-        const cacheDataManager = this.resolverCacheManager.load("personalDetails");
-        if (cacheDataManager.hasData) {
-            return cacheDataManager.data as IPersonalDetailItem[];
+        const person = this.personApiDetails?.name;
+        const mainColumn = this.page?.mainColumnData;
+        const height =
+            person?.height?.measurement?.value ??
+            mainColumn?.height?.displayableProperty?.value?.plainText;
+        const nickNames = rows(person?.nickNames)
+            .map((item) => text(item?.text))
+            .filter(Boolean);
+        if (!nickNames.length) {
+            for (const item of rows(mainColumn?.nickNames)) {
+                const nickname = text(item?.displayableProperty?.value?.plainText);
+                if (nickname) {
+                    nickNames.push(nickname);
+                }
+            }
         }
-        const rawPersonalDetails: IPersonalDetailItem[] = [];
-
-        rawPersonalDetails.push({
-            title: "age",
-            details: this.personApiDetails.name?.age?.text ?? "",
-            relatedSources: [],
-        });
-        rawPersonalDetails.push({
-            title: "deathCause",
-            details: this.personApiDetails.name?.deathCause?.text ?? "",
-            relatedSources: [],
-        });
-        rawPersonalDetails.push({
-            title: "height",
-            details: this.personApiDetails.name?.height?.measurement?.value ?? "",
-            relatedSources: [],
-        });
-        rawPersonalDetails.push({
-            title: "height",
-            details: this.personApiDetails.name?.nickNames?.map((i) => i.text).join(",") ?? "",
-            relatedSources: [],
-        });
-
-        const personDetails = rawPersonalDetails.filter((i) => i.details);
-
-        return cacheDataManager.cacheAndReturnData(personDetails);
+        const fields = {
+            age: text(person?.age?.text),
+            deathCause: text(person?.deathCause?.text),
+            height: String(height ?? ""),
+            nickNames: nickNames.join(","),
+        };
+        return Object.entries(fields).flatMap(([title, details]) =>
+            details ? [{ title, details, relatedSources: [] }] : []
+        );
     }
 
     get birthDate(): Date | undefined {
-        const cacheDataManager = this.resolverCacheManager.load("birthDate");
-        if (cacheDataManager.hasData) {
-            return cacheDataManager.data as Date;
-        }
-        const birthDateRaw =
-            this.personApiDetails.name?.birthDate?.dateComponents ??
-            this.mainPageNextData?.props?.pageProps?.mainColumnData?.birthDate?.dateComponents ??
-            this.mainPageNextData?.props?.pageProps?.aboveTheFold?.birthDate?.dateComponents;
-        const birthDate =
-            birthDateRaw?.year && birthDateRaw.month && birthDateRaw.day
-                ? dayjs(
-                      `${birthDateRaw.year}-${birthDateRaw.month}-${birthDateRaw.day}`,
-                      "YYYY-M-D"
-                  ).toDate()
-                : undefined;
-        return birthDate ? cacheDataManager.cacheAndReturnData(birthDate) : birthDate;
+        return (
+            getDate(this.personApiDetails?.name?.birthDate?.dateComponents) ??
+            getDate(this.page?.mainColumnData?.birthDate?.dateComponents) ??
+            getDate(this.page?.aboveTheFold?.birthDate?.dateComponents)
+        );
     }
 
     get birthPlace(): string | undefined {
-        const cacheDataManager = this.resolverCacheManager.load("birthPlace");
-        if (cacheDataManager.hasData) {
-            return cacheDataManager.data as string;
-        }
-        const birthPlace =
-            this.personApiDetails.name?.birthLocation?.text ??
-            this.mainPageNextData?.props?.pageProps?.mainColumnData?.birthLocation?.text ??
-            "";
-        return birthPlace.length
-            ? cacheDataManager.cacheAndReturnData(formatHTMLText(birthPlace))
-            : undefined;
+        return (
+            formatHTMLText(
+                text(this.personApiDetails?.name?.birthLocation?.text) ||
+                    text(this.page?.mainColumnData?.birthLocation?.text)
+            ) || undefined
+        );
     }
 
     get deathDate(): Date | undefined {
-        const cacheDataManager = this.resolverCacheManager.load("deathDate");
-        if (cacheDataManager.hasData) {
-            return cacheDataManager.data as Date;
-        }
-        const deathDateRaw =
-            this.personApiDetails.name?.deathDate?.dateComponents ??
-            this.mainPageNextData?.props?.pageProps?.mainColumnData?.deathDate?.dateComponents ??
-            this.mainPageNextData?.props?.pageProps?.aboveTheFold?.deathDate?.dateComponents;
-        return deathDateRaw?.year && deathDateRaw.month && deathDateRaw.day
-            ? cacheDataManager.cacheAndReturnData(
-                  dayjs(
-                      `${deathDateRaw.year}-${deathDateRaw.month}-${deathDateRaw.day}`,
-                      "YYYY-M-D"
-                  ).toDate()
-              )
-            : undefined;
+        return (
+            getDate(this.personApiDetails?.name?.deathDate?.dateComponents) ??
+            getDate(this.page?.mainColumnData?.deathDate?.dateComponents) ??
+            getDate(this.page?.aboveTheFold?.deathDate?.dateComponents)
+        );
     }
 
     get deathPlace(): string | undefined {
-        const cacheDataManager = this.resolverCacheManager.load("deathPlace");
-        if (cacheDataManager.hasData) {
-            return cacheDataManager.data as string;
-        }
-        const deathLocation =
-            this.personApiDetails.name?.deathLocation?.text ??
-            this.mainPageNextData?.props?.pageProps?.mainColumnData?.deathLocation?.text ??
-            "";
-        return deathLocation.length
-            ? cacheDataManager.cacheAndReturnData(formatHTMLText(deathLocation))
-            : undefined;
+        return (
+            formatHTMLText(
+                text(this.personApiDetails?.name?.deathLocation?.text) ||
+                    text(this.page?.mainColumnData?.deathLocation?.text)
+            ) || undefined
+        );
     }
 }
 
@@ -502,22 +470,11 @@ interface MediaIndexNextData {
                 data?: {
                     name?: {
                         all_images?: {
-                            edges?: {
-                                node?: MediaIndexImageNode;
-                            }[];
+                            edges?: ({ node?: PrimaryImage | null } | null)[];
                         };
                     };
                 };
             };
         };
     };
-}
-
-interface MediaIndexImageNode {
-    caption?: {
-        plainText?: string;
-    };
-    height?: number;
-    url: string;
-    width?: number;
 }

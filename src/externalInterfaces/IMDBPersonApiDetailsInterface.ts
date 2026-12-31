@@ -1,5 +1,5 @@
 export interface PersonApiDetailsInterface {
-    name?: Name;
+    name?: Name | null;
 }
 
 export interface Name {
@@ -37,7 +37,7 @@ export interface Name {
     };
     height?: {
         measurement: {
-            value: string;
+            value: number | string;
         };
     };
     nameText?: {
@@ -46,30 +46,25 @@ export interface Name {
     nickNames?: {
         text: string;
     }[];
-    primaryImage?: {
-        url?: string;
-        caption?: {
-            plainText: string;
-        };
-    };
+    primaryImage?: PrimaryImage | null;
 }
 
 export interface Credits {
-    edges?: CreditsEdge[];
+    edges?: (CreditsEdge | null)[];
     pageInfo?: PageInfo;
     total?: number;
 }
 
 export interface CreditsEdge {
-    node?: PurpleNode;
+    node?: PurpleNode | null;
 }
 
 export interface PurpleNode {
     attributes?: Category[] | null;
     category?: Category;
-    characters?: Character[];
+    characters?: (Character | null)[];
     episodeCredits?: EpisodeCredits;
-    title?: FluffyTitle;
+    title?: FluffyTitle | null;
 }
 
 export interface Category {
@@ -126,6 +121,8 @@ export interface FluffyTitle {
     primaryImage?: PrimaryImage | null;
     productionStatus?: ProductionStatus;
     releaseYear?: YearRange | null;
+    titleText?: Category;
+    titleType?: { id?: string };
 }
 
 export interface Genres {

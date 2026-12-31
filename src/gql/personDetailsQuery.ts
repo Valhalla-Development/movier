@@ -8,11 +8,16 @@ export const personDetailsQuery = `
         first: 5000
         filter: { excludeCategories: ["self", "archive_footage"] }
       ) {
-        total
         edges {
           node {
             title {
               id
+              titleType {
+                id
+              }
+              titleText {
+                text
+              }
               originalTitleText {
                 text
               }
@@ -28,11 +33,6 @@ export const personDetailsQuery = `
                 year
                 endYear
               }
-              genres {
-                genres {
-                  text
-                }
-              }
               productionStatus {
                 currentProductionStage {
                   id
@@ -47,47 +47,19 @@ export const personDetailsQuery = `
                 name
               }
               episodeCredits(last: 1000) {
-                total
                 yearRange {
                   endYear
                   year
                 }
-                edges {
-                  node {
-                    title {
-                      id
-                      originalTitleText {
-                        text
-                      }
-                      releaseYear {
-                        year
-                      }
-                      series {
-                        displayableEpisodeNumber {
-                          displayableSeason {
-                            text
-                          }
-                          episodeNumber {
-                            text
-                          }
-                        }
-                      }
-                    }
-                  }
-                }
               }
             }
-            attributes {
-              text
-            }
           }
-        }
-        pageInfo {
-          hasNextPage
         }
       }
       primaryImage {
         url
+        width
+        height
         caption {
           plainText
         }
