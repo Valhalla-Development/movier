@@ -1,5 +1,7 @@
 import type { ITitleKey, TitleSelection } from "../interfaces";
 
+import { selectedKeys } from "../utils/selection";
+
 const name = "titleText { text } originalTitleText { text }";
 const aliases = "akas(last: 200) { edges { node { country { text } attributes { text } text } } }";
 const release = "releaseYear { year endYear } releaseDate { month year day country { text } }";
@@ -120,13 +122,7 @@ const fields: Record<ITitleKey, string[]> = {
 const allFields = Object.keys(fields) as ITitleKey[];
 
 export function selectedFields(select?: TitleSelection): ITitleKey[] {
-    if (select === undefined) {
-        return allFields;
-    }
-    if (!select || typeof select !== "object" || Array.isArray(select)) {
-        throw new TypeError("select must be an object of title fields");
-    }
-    return allFields.filter((key) => Object.hasOwn(select, key) && select[key] === true);
+    return selectedKeys(allFields, select);
 }
 
 export function buildTitleQuery(keys: ITitleKey[]) {

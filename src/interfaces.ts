@@ -60,18 +60,18 @@ export type TitleSelection = Partial<Record<ITitleKey, boolean>>;
 
 type SelectedKeys<S> = {
     [K in keyof S]-?: S[K] extends true ? K : never;
-}[keyof S] &
-    ITitleKey;
+}[keyof S];
 
 type DynamicKeys<S> = {
     [K in keyof S]-?: boolean extends S[K] ? K : never;
-}[keyof S] &
-    ITitleKey;
+}[keyof S];
 
 /** Literal selections guarantee their true keys. Runtime switches produce optional fields. */
-export type TitleResult<S extends TitleSelection | undefined = undefined> = S extends TitleSelection
-    ? Pick<ITitle, SelectedKeys<S>> & Partial<Pick<ITitle, DynamicKeys<S>>>
-    : ITitle;
+type DetailResult<T, S> = S extends undefined
+    ? T
+    : Pick<T, SelectedKeys<S> & keyof T> & Partial<Pick<T, DynamicKeys<S> & keyof T>>;
+
+export type TitleResult<S extends TitleSelection | undefined = undefined> = DetailResult<ITitle, S>;
 
 export interface ITitleDetailsResolverOptions<
     S extends TitleSelection | undefined = TitleSelection | undefined,
@@ -248,8 +248,24 @@ export interface IPersonSearchResolver {
     getResult: () => Promise<IFoundedPersonDetails[]>;
 }
 
+export type PersonSelection = Partial<Record<keyof IPerson, boolean>>;
+
+export type PersonResult<S extends PersonSelection | undefined = undefined> = DetailResult<
+    IPerson,
+    S
+>;
+
+export interface IPersonDetailsResolverOptions<
+    S extends PersonSelection | undefined = PersonSelection | undefined,
+> extends IRequestOptions {
+    /** Include only the fields explicitly set to true. Omit to fetch the full profile. */
+    select?: S;
+}
+
 export interface IPersonDetailsResolver {
-    getDetails: (opts?: IRequestOptions) => Promise<IPerson | undefined>;
+    getDetails: <const S extends PersonSelection | undefined = undefined>(
+        opts?: IPersonDetailsResolverOptions<S>
+    ) => Promise<PersonResult<S> | undefined>;
 }
 
 export interface IPerson {

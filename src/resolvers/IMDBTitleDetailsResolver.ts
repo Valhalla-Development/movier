@@ -34,15 +34,7 @@ import { convertIMDBTitleIdToUrl } from "../utils/convertIMDBTitleIdToUrl";
 import { extractIMDBIdFromUrl } from "../utils/extractIMDBIdFromUrl";
 import { getDate, getTitleType, isIMDBId } from "../utils/imdb";
 
-type TitleFields = Omit<ITitle, "trailers">;
-
-function copyField<K extends keyof TitleFields>(
-    target: Partial<TitleFields>,
-    source: TitleFields,
-    key: K
-) {
-    target[key] = source[key];
-}
+import { pickFields } from "../utils/selection";
 
 function nodes<T>(connection?: IMDBConnection<T> | null): T[] {
     const result: T[] = [];
@@ -97,12 +89,10 @@ export class IMDBTitleDetailsResolver implements ITitleDetailsResolver {
         }
         // Copy the current response before waiting for trailers. A concurrent lookup
         // on this resolver may request a different set of provider fields.
-        const result: Partial<ITitle> = {};
-        for (const key of keys) {
-            if (key !== "trailers") {
-                copyField(result, this, key);
-            }
-        }
+        const result: Partial<ITitle> = pickFields<Omit<ITitle, "trailers">>(
+            this,
+            keys.filter((key) => key !== "trailers")
+        );
         if (keys.includes("trailers")) {
             result.trailers = await this.getTrailersFromTMDB(opts?.tmdbReadAccessToken, options);
         }

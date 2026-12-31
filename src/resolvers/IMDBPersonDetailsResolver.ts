@@ -6,7 +6,11 @@ import type {
     YearRange,
 } from "../externalInterfaces/IMDBPersonApiDetailsInterface";
 import type { PersonDetailsNextData } from "../externalInterfaces/IMDBPersonNextDataInterface";
-import { personDetailsQuery } from "../gql/personDetailsQuery";
+import {
+    buildPersonQuery,
+    personDetailsQuery,
+    selectedPersonFields,
+} from "../gql/personDetailsQuery";
 import type {
     IFilmographyItem,
     IImageDetails,
@@ -14,8 +18,11 @@ import type {
     IPerson,
     IPersonalDetailItem,
     IPersonDetailsResolver,
+    IPersonDetailsResolverOptions,
     IRequestOptions,
     ISourceDetails,
+    PersonResult,
+    PersonSelection,
 } from "../interfaces";
 import { IMDBPathType, ImageType, Language, Source } from "../literals";
 import { MovierError } from "../MovierError";
@@ -29,6 +36,8 @@ import { getIMDBFullSizeImageFromThumbnailUrl } from "../utils/getIMDBFullSizeIm
 import type { HtmlNode } from "../utils/html";
 import { attr, elements, parseHTML, textContent } from "../utils/html";
 import { getDate, getTitleType, isIMDBId, normalizeIMDBUrl } from "../utils/imdb";
+
+import { pickFields } from "../utils/selection";
 
 // Partial page payloads can include an empty object in place of a connection's edges.
 function rows<T>(value?: T[]): T[] {
@@ -115,28 +124,77 @@ export class IMDBPersonDetailsResolver implements IPersonDetailsResolver {
         this.url = normalizeIMDBUrl(url, "nm");
     }
 
-    async getDetails(options?: IRequestOptions): Promise<IPerson | undefined> {
-        options?.signal?.throwIfAborted();
-        // IMDb can serve the API while either HTML page is unavailable, or vice versa.
+    readonly detailsLang = Language.English;
+
+    get mainSource() {
+        return this.mainSourceDetails;
+    }
+
+    async getDetails<const S extends PersonSelection | undefined = undefined>(
+        options?: IPersonDetailsResolverOptions<S>
+    ): Promise<PersonResult<S> | undefined> {
+        const request = { signal: options?.signal, timeoutMs: options?.timeoutMs };
+        request.signal?.throwIfAborted();
+        const keys = selectedPersonFields(options?.select);
+        const query = options?.select === undefined ? personDetailsQuery : buildPersonQuery(keys);
+        if (query && !(await this.loadProfile(keys, query, request))) {
+            return;
+        }
+        return pickFields<IPerson>(this, keys) as PersonResult<S>;
+    }
+
+    private async loadProfile(keys: (keyof IPerson)[], query: string, options: IRequestOptions) {
+        this.mainPage = undefined;
+        this.mainPageNextData = undefined;
+        this.mediaIndexPage = undefined;
+        this.mediaIndexNextData = undefined;
+        // Fetch the curated list alongside credits. Simple lookups need the main page
+        // only when the API is unavailable or its profile data is incomplete.
+        const needsPage = keys.includes("knownFor") || keys.includes("personalDetails");
         const [page, api] = await Promise.allSettled([
-            this.getMainPageHTMLData(options),
-            this.getPersonDetailsFromApi(options),
-            this.getMediaIndexPageHTMLData(options),
+            needsPage ? this.getMainPageHTMLData(options) : undefined,
+            this.getPersonDetailsFromApi(options, query),
+            keys.includes("allImages") ? this.getMediaIndexPageHTMLData(options) : undefined,
         ]);
-        options?.signal?.throwIfAborted();
+        options.signal?.throwIfAborted();
+        if (!needsPage && this.needsPageFallback(keys)) {
+            await this.getMainPageHTMLData(options).catch(() => undefined);
+            options.signal?.throwIfAborted();
+        }
         if (!this.name) {
             if (api.status === "rejected") {
                 throw api.reason;
             }
             if (this.personApiDetails?.name === null) {
-                return;
+                return false;
             }
             if (page.status === "rejected") {
                 throw page.reason;
             }
             throw new MovierError("INVALID_RESPONSE", "IMDb returned a person without a name");
         }
-        return this.generateReturnDetailsData();
+        return true;
+    }
+
+    private needsPageFallback(keys: (keyof IPerson)[]) {
+        return (
+            !this.name ||
+            keys.some((key) => {
+                switch (key) {
+                    case "birthDate":
+                    case "birthPlace":
+                    case "deathDate":
+                    case "deathPlace":
+                    case "profileImage":
+                        return !this[key];
+                    case "miniBio":
+                    case "allImages":
+                        return !this[key].length;
+                    default:
+                        return false;
+                }
+            })
+        );
     }
 
     async getMainPageHTMLData(options?: IRequestOptions) {
@@ -156,10 +214,10 @@ export class IMDBPersonDetailsResolver implements IPersonDetailsResolver {
         this.mediaIndexNextData = extractNextDataFromHTML<MediaIndexNextData>(this.mediaIndexPage);
     }
 
-    async getPersonDetailsFromApi(options?: IRequestOptions) {
+    async getPersonDetailsFromApi(options?: IRequestOptions, query = personDetailsQuery) {
         this.personApiDetails = undefined;
         this.personApiDetails = await graphqlRequest<PersonApiDetailsInterface>(
-            personDetailsQuery,
+            query,
             { id: this.sourceId },
             options
         );
