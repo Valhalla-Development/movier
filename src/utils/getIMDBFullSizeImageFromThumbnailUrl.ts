@@ -2,11 +2,11 @@ export function getIMDBFullSizeImageFromThumbnailUrl(thumbnailUrl?: string): str
     if (!thumbnailUrl || typeof thumbnailUrl !== "string") {
         return "";
     }
-    if (/@.+/iu.test(thumbnailUrl)) {
-        return `${thumbnailUrl.split("@").slice(0, -1).join("@")}@.jpg`;
+    const url = URL.parse(thumbnailUrl);
+    if (!url || (url.protocol !== "https:" && url.protocol !== "http:")) {
+        return "";
     }
-    if (/\._V1.+/iu.test(thumbnailUrl)) {
-        return `${thumbnailUrl.split("._V1").slice(0, -1).join("")}.jpg`;
-    }
-    return "";
+    // Transform the filename only. Image IDs and signed query strings can contain @.
+    url.pathname = url.pathname.replace(/\._V1[^/]*\.(?:jpg|jpeg|png|webp)$/iu, ".jpg");
+    return url.href;
 }

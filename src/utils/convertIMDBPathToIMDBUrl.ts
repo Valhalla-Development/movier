@@ -1,16 +1,15 @@
 import { IMDB_BASE_URL } from "../constants";
+import { isIMDBUrl } from "./imdb";
 
 export function convertIMDBPathToIMDBUrl(path?: string): string {
     if (!path) {
         return "";
     }
-    try {
-        const url = new URL(IMDB_BASE_URL + path);
-        url.searchParams.delete("ref_");
-        url.searchParams.delete("ref");
-        return url.href;
-    } catch {
-        // handling invalid urls
+    const url = URL.parse(path, IMDB_BASE_URL);
+    if (!(url && isIMDBUrl(url))) {
         return "";
     }
+    url.searchParams.delete("ref_");
+    url.searchParams.delete("ref");
+    return url.href;
 }
