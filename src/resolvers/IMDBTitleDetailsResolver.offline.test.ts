@@ -109,6 +109,26 @@ describe("IMDb title details", () => {
         expect(title.genres).toEqual([Genre.SciFi]);
     });
 
+    it("preserves short and working aliases without using them as the worldwide name", async () => {
+        const country = { text: "World-wide" };
+        const graphql = mockTitle({
+            akas: {
+                edges: [
+                    { node: { text: "LT", country, attributes: [{ text: "short title" }] } },
+                    { node: { text: "Draft", country, attributes: [{ text: "Working Title" }] } },
+                ],
+            },
+            releaseYear: { year: 2011, endYear: null },
+            goofs: { edges: [{ node: { text: { plainText: "Example" }, isSpoiler: true } }] },
+        });
+        const title = await new IMDBTitleDetailsResolver(url).getDetails();
+        expect(title.worldWideName).toBe("Local title");
+        expect(title.otherNames).toEqual(["LT", "Draft"]);
+        expect(title.dates.endYear).toBeUndefined();
+        expect(title.goofs[0].isSpoiler).toBe(true);
+        expect(graphql.mock.calls[0][0]).toMatch(/goofs[^}]+isSpoiler/u);
+    });
+
     it("normalizes series and cast years even for sparse names and missing aliases", async () => {
         mockTitle({
             titleType: { id: "tvMiniSeries" },

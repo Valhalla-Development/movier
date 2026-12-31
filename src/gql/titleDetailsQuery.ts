@@ -1,7 +1,7 @@
 import type { ITitleKey, TitleSelection } from "../interfaces";
 
 const name = "titleText { text } originalTitleText { text }";
-const aliases = "akas(last: 200) { edges { node { country { text } text } } }";
+const aliases = "akas(last: 200) { edges { node { country { text } attributes { text } text } } }";
 const release = "releaseYear { year endYear } releaseDate { month year day country { text } }";
 const type = "titleType { id isEpisode isSeries }";
 const rating = "ratingsSummary { aggregateRating voteCount }";
@@ -95,7 +95,9 @@ const fields: Record<ITitleKey, string[]> = {
             }
         }`,
     ],
-    goofs: ["goofs(first: 200) { edges { node { text { plainText } category { text } } } }"],
+    goofs: [
+        "goofs(first: 200) { edges { node { isSpoiler text { plainText } category { text } } } }",
+    ],
     allImages: [
         `stillFrameImages: images(first: 200, filter: { types: ["still_frame"] }) {
             edges { node { ${image} } }

@@ -61,12 +61,12 @@ interface QuoteLine {
         character?: string;
         name?: Person;
     } | null)[];
-    stageDirection?: string;
-    text?: string;
+    stageDirection?: string | null;
+    text?: string | null;
 }
 
 export interface IMDBTitleApiRawData {
-    akas?: IMDBConnection<Text & { country?: Text }> | null;
+    akas?: IMDBConnection<Text & { attributes?: Text[] | null; country?: Text }> | null;
     awardNominations?: IMDBConnection<{
         award?: {
             category?: Text;
@@ -130,7 +130,7 @@ export interface IMDBTitleApiRawData {
     releaseDate?: ReleaseDate | null;
     releaseDates?: IMDBConnection<ReleaseDate> | null;
     releaseYear?: {
-        endYear?: number;
+        endYear?: number | null;
         year?: number;
     };
     runtime?: {

@@ -243,7 +243,12 @@ export class IMDBTitleDetailsResolver implements ITitleDetailsResolver {
     get worldWideName(): string {
         return (
             nodes(this.titleApiRawData.akas).find(
-                (aka) => aka.text && /^world[- ]?wide$/iu.test(aka.country?.text ?? "")
+                (aka) =>
+                    aka.text &&
+                    /^world[- ]?wide$/iu.test(aka.country?.text ?? "") &&
+                    !aka.attributes?.some((attribute) =>
+                        /(?:short|working|informal|abbreviated) title/iu.test(attribute.text)
+                    )
             )?.text ?? this.name
         );
     }
@@ -324,7 +329,7 @@ export class IMDBTitleDetailsResolver implements ITitleDetailsResolver {
             // Keep the required Date shape without reporting a made-up year for unknown dates.
             startDate: getReleaseDate(releaseDate, releaseYear?.year) ?? new Date(Number.NaN),
             titleYear: this.titleYear,
-            endYear: releaseYear?.endYear,
+            endYear: releaseYear?.endYear ?? undefined,
             isEnded: this.mainType === TitleMainType.Series && !!releaseYear?.endYear,
             startYear: this.titleYear,
         };
@@ -395,8 +400,8 @@ export class IMDBTitleDetailsResolver implements ITitleDetailsResolver {
                                 playerName: character.name?.nameText?.text ?? "",
                                 playerSource: this.extractSourceFromId(character.name?.id ?? ""),
                             })),
-                        line: line.text,
-                        stageDirection: line.stageDirection,
+                        line: line.text ?? undefined,
+                        stageDirection: line.stageDirection ?? undefined,
                     }))
                     .filter((line) => line.characters.length > 0);
                 return { isSpoiler: quote.isSpoiler ?? false, lines };
