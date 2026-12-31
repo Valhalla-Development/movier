@@ -1,6 +1,8 @@
 import { camelCase } from "change-case";
-import dayjs from "dayjs";
-import type { IMDBTitleApiRawData } from "../externalInterfaces/IMDBTitleApiRawData";
+import type {
+    IMDBConnection,
+    IMDBTitleApiRawData,
+} from "../externalInterfaces/IMDBTitleApiRawData";
 import { titleDetailsQuery } from "../gql/titleDetailsQuery";
 import type {
     IAwardDetails,
@@ -13,25 +15,53 @@ import type {
     IProductionCompanyDetails,
     IRateDetails,
     IReleaseDateDetails,
+    IRequestOptions,
     IRuntimeDetails,
     ISourceDetails,
-    ITitleGoofItem,
-    ITitleQuoteItem,
-} from "./../interfaces";
-import type {
     ITitle,
     ITitleDetailsResolver,
     ITitleDetailsResolverOptions,
+    ITitleGoofItem,
+    ITitleQuoteItem,
     ITrailerDetails,
 } from "../interfaces";
 import { AwardOutcome, Genre, IMDBPathType, Language, Source, TitleMainType } from "../literals";
+import { MovierError } from "../MovierError";
 import { graphqlRequest, tmdbGetRequest } from "../requestClient";
 import { convertIMDBTitleIdToUrl } from "../utils/convertIMDBTitleIdToUrl";
 import { extractIMDBIdFromUrl } from "../utils/extractIMDBIdFromUrl";
+import { getDate, getTitleType, isIMDBId } from "../utils/imdb";
+
+function nodes<T>(connection?: IMDBConnection<T> | null): T[] {
+    const result: T[] = [];
+    if (Array.isArray(connection?.edges)) {
+        for (const edge of connection.edges) {
+            if (edge?.node) {
+                result.push(edge.node);
+            }
+        }
+    }
+    return result;
+}
+
+// A release can be announced with only a year or a month. Use the start of the known period.
+function getReleaseDate(value: IMDBTitleApiRawData["releaseDate"], fallbackYear?: number) {
+    return getDate({
+        year: value?.year ?? fallbackYear,
+        month: value?.month ?? 1,
+        day: value?.day ?? 1,
+    });
+}
+
+function getWeekendDate(value?: string) {
+    if (value && /^\d{4}-\d{2}-\d{2}$/u.test(value)) {
+        const [year, month, day] = value.split("-").map(Number);
+        return getDate({ year, month, day });
+    }
+}
 
 export class IMDBTitleDetailsResolver implements ITitleDetailsResolver {
     private readonly url: string;
-
     private titleApiRawData!: IMDBTitleApiRawData;
 
     constructor(url: string) {
@@ -39,17 +69,17 @@ export class IMDBTitleDetailsResolver implements ITitleDetailsResolver {
     }
 
     async getDetails(opts?: ITitleDetailsResolverOptions): Promise<ITitle> {
-        await this.getTitleRawDetails();
-        const trailers = await this.getTrailersFromTMDB(opts?.tmdbReadAccessToken);
+        const options = { signal: opts?.signal, timeoutMs: opts?.timeoutMs };
+        await this.getTitleRawDetails(options);
 
         return {
             detailsLang: Language.English,
             mainSource: this.mainSource,
             allSources: [this.mainSource],
-            name: this.titleApiRawData.titleText.text,
+            name: this.name,
             worldWideName: this.worldWideName,
             otherNames: this.otherNames,
-            titleYear: this.titleApiRawData.releaseYear?.year ?? 0,
+            titleYear: this.titleYear,
             genres: this.genres,
             directors: this.directors,
             writers: this.writers,
@@ -75,60 +105,78 @@ export class IMDBTitleDetailsResolver implements ITitleDetailsResolver {
             countriesOfOrigin: this.countriesOfOrigin,
             allReleaseDates: this.allReleaseDates,
             ageCategoryTitle: this.ageCategoryTitle,
-            trailers,
+            trailers: await this.getTrailersFromTMDB(opts?.tmdbReadAccessToken, options),
         };
     }
 
-    async getTitleRawDetails() {
+    async getTitleRawDetails(options?: IRequestOptions) {
         const titleId = extractIMDBIdFromUrl(this.url, "tt");
-        const rawData = await graphqlRequest<{ title: IMDBTitleApiRawData }>(titleDetailsQuery, {
-            titleId,
-        });
-        this.titleApiRawData = rawData.title;
+        if (!isIMDBId(titleId, "tt")) {
+            throw new TypeError("Invalid IMDb title ID");
+        }
+        const rawData = await graphqlRequest<{ title?: IMDBTitleApiRawData | null } | null>(
+            titleDetailsQuery,
+            { titleId },
+            options
+        );
+        const title = rawData?.title;
+        if (!title) {
+            throw new MovierError("NOT_FOUND", `IMDb title ${titleId} was not found`);
+        }
+        if (!(title.id || title.titleText?.text || title.originalTitleText?.text)) {
+            throw new MovierError("INVALID_RESPONSE", "IMDb returned an invalid title");
+        }
+        this.titleApiRawData = title;
     }
 
-    private async getTrailersFromTMDB(tmdbReadAccessToken?: string): Promise<ITrailerDetails[]> {
-        if (!tmdbReadAccessToken?.trim()) {
+    private async getTrailersFromTMDB(
+        tmdbReadAccessToken?: string,
+        options?: IRequestOptions
+    ): Promise<ITrailerDetails[]> {
+        const token = tmdbReadAccessToken?.trim();
+        if (!token) {
             return [];
         }
         const imdbId = this.mainSource.sourceId;
-        const findByImdb = await tmdbGetRequest<TMDBFindByImdbResponse>(
+        const matches = await tmdbGetRequest<TMDBFindByImdbResponse>(
             `/find/${imdbId}`,
-            tmdbReadAccessToken,
-            { external_source: "imdb_id" }
+            token,
+            { external_source: "imdb_id" },
+            options
         );
-        const movieMatch = findByImdb.movie_results?.[0];
-        const tvMatch = findByImdb.tv_results?.[0];
-        const matchedId = movieMatch?.id ?? tvMatch?.id;
-        let matchedType: "movie" | "tv" | undefined;
-        if (movieMatch) {
-            matchedType = "movie";
-        } else if (tvMatch) {
-            matchedType = "tv";
-        }
-        if (!(matchedId && matchedType)) {
+        const movieId = getFirstId(matches.movie_results);
+        const matchedId = movieId ?? getFirstId(matches.tv_results);
+        if (!matchedId) {
             return [];
         }
+        const matchedType = movieId ? "movie" : "tv";
         const videos = await tmdbGetRequest<TMDBVideosResponse>(
             `/${matchedType}/${matchedId}/videos`,
-            tmdbReadAccessToken
+            token,
+            undefined,
+            options
         );
-        const youtubeVideos = (videos.results ?? []).filter((video) => video.site === "YouTube");
+        if (!Array.isArray(videos.results)) {
+            return [];
+        }
+        const youtubeVideos = videos.results.filter(
+            (video): video is TMDBVideo & { key: string } =>
+                video?.site === "YouTube" &&
+                typeof video.key === "string" &&
+                /^[A-Za-z0-9_-]+$/u.test(video.key)
+        );
         const trailersOnly = youtubeVideos.filter((video) => video.type === "Trailer");
         const trailerCandidates = trailersOnly.length
             ? trailersOnly
             : youtubeVideos.filter((video) => video.type === "Teaser");
         // Match TMDB website order (API returns reverse of site)
-        const ordered = [...trailerCandidates].reverse();
-        return ordered.map((video) => ({
+        return trailerCandidates.reverse().map((video) => ({
             id: video.id,
             name: video.name,
             description: video.name,
             contentType: video.type,
-            sourceUrl: video.key ? `https://www.youtube.com/watch?v=${video.key}` : undefined,
-            thumbnailUrl: video.key
-                ? `https://img.youtube.com/vi/${video.key}/hqdefault.jpg`
-                : undefined,
+            sourceUrl: `https://www.youtube.com/watch?v=${video.key}`,
+            thumbnailUrl: `https://img.youtube.com/vi/${video.key}/hqdefault.jpg`,
         }));
     }
 
@@ -138,69 +186,80 @@ export class IMDBTitleDetailsResolver implements ITitleDetailsResolver {
         return {
             sourceId: id,
             sourceType: Source.IMDB,
-            sourceUrl: convertIMDBTitleIdToUrl(id, idType),
+            sourceUrl: id ? convertIMDBTitleIdToUrl(id, idType) : "",
         };
     }
 
     // biome-ignore lint/style/useThisInClassMethods: Keep this public helper callable on resolver instances.
-    getEnumItemFromString<T extends object>(
-        enumObject: T,
+    getEnumItemFromString<T extends string>(
+        enumObject: Record<string, T>,
         value: string,
         defaultValue?: T
     ): T | undefined {
-        const enumValues = Object.values(enumObject);
-
-        return enumValues.includes(camelCase(value) as unknown as T)
-            ? (camelCase(value) as unknown as T)
-            : defaultValue;
+        const key = camelCase(value);
+        return Object.values(enumObject).find((item) => item === key) ?? defaultValue;
     }
 
     get mainSource(): ISourceDetails {
         return this.extractSourceFromId(extractIMDBIdFromUrl(this.url, "tt"));
     }
 
+    get name(): string {
+        return (
+            this.titleApiRawData.titleText?.text ||
+            this.titleApiRawData.originalTitleText?.text ||
+            ""
+        );
+    }
+
+    get titleYear(): number {
+        return (
+            this.titleApiRawData.releaseYear?.year ?? this.titleApiRawData.releaseDate?.year ?? 0
+        );
+    }
+
     get worldWideName(): string {
         return (
-            this.titleApiRawData.akas.edges
-                .map((i) => i.node.text)
-                .find((i) => i === "world-wide") ?? this.titleApiRawData.titleText.text
+            nodes(this.titleApiRawData.akas).find(
+                (aka) => aka.text && /^world[- ]?wide$/iu.test(aka.country?.text ?? "")
+            )?.text ?? this.name
         );
     }
 
     get otherNames(): string[] {
-        return this.titleApiRawData.akas.edges
-            .map((i) => i.node.text)
-            .filter((i, index, arr) => arr.indexOf(i) === index);
+        return [
+            ...new Set(
+                nodes(this.titleApiRawData.akas)
+                    .map((aka) => aka.text)
+                    .filter(Boolean)
+            ),
+        ];
     }
 
     get genres(): Genre[] {
-        return (this.titleApiRawData.genres?.genres
-            .map((i) => this.getEnumItemFromString(Genre, i.text) as Genre | undefined)
-            .filter(Boolean) ?? []) as Genre[];
+        return (this.titleApiRawData.genres?.genres ?? [])
+            .map((genre) => this.getEnumItemFromString(Genre, genre?.text ?? ""))
+            .filter((genre) => genre !== undefined);
+    }
+
+    private getCrew(credits: IMDBTitleApiRawData["directors"]): IPersonDetails[] {
+        return nodes(credits).map((credit) => ({
+            name: credit.name?.nameText?.text ?? "",
+            source: this.extractSourceFromId(credit.name?.id ?? ""),
+            extraInfo: credit.category?.text ?? "",
+        }));
     }
 
     get directors(): IPersonDetails[] {
-        return this.titleApiRawData.directors.edges.map((i) => ({
-            name: i.node.name?.nameText.text ?? "",
-            source: this.extractSourceFromId(i.node.name?.id ?? ""),
-            extraInfo: i.node.category?.text ?? "",
-        }));
+        return this.getCrew(this.titleApiRawData.directors);
     }
 
     get writers(): IPersonDetails[] {
-        return this.titleApiRawData.writers.edges.map((i) => ({
-            name: i.node.name?.nameText.text ?? "",
-            source: this.extractSourceFromId(i.node.name?.id ?? ""),
-            extraInfo: i.node.category?.text ?? "",
-        }));
+        return this.getCrew(this.titleApiRawData.writers);
     }
 
     get producers(): IPersonDetails[] {
-        return this.titleApiRawData.producers.edges.map((i) => ({
-            name: i.node.name?.nameText.text ?? "",
-            source: this.extractSourceFromId(i.node.name?.id ?? ""),
-            extraInfo: i.node.category?.text ?? "",
-        }));
+        return this.getCrew(this.titleApiRawData.producers);
     }
 
     get mainRate(): IRateDetails {
@@ -212,61 +271,45 @@ export class IMDBTitleDetailsResolver implements ITitleDetailsResolver {
     }
 
     get casts(): ICastDetails[] {
-        const titleStartYear = this.titleApiRawData.releaseYear?.year ?? 0;
-        return (
-            this.titleApiRawData.casts?.edges
-                .map((i) => i.node)
-                .map((castNode) => {
-                    const rawStartYear = castNode.episodeCredits?.yearRange?.year ?? 0;
-                    const normalizedStartYear =
-                        rawStartYear && titleStartYear
-                            ? Math.max(rawStartYear, titleStartYear)
-                            : rawStartYear || titleStartYear || 0;
-                    const endYear =
-                        castNode.episodeCredits?.yearRange?.endYear ?? normalizedStartYear;
-                    return {
-                        name: castNode.name?.nameText.text ?? "",
-                        roles:
-                            castNode.characters?.map((character) => ({
-                                name: character.name ?? "",
-                            })) ?? [],
-                        ...(castNode.episodeCredits && {
-                            episodeCredits: {
-                                endYear,
-                                startYear: normalizedStartYear,
-                                totalEpisodes: castNode.episodeCredits.total ?? 0,
-                            },
-                        }),
-                        extraInfo: castNode.category?.text ?? "",
-                        otherNames:
-                            castNode.name?.akas.edges.map((akaEdge) => akaEdge.node.text) ?? [],
-                        source: this.extractSourceFromId(castNode.name?.id ?? ""),
-                        // thumbnailImageUrl TODO: add the image
-                    };
-                }) ?? []
-        );
+        return nodes(this.titleApiRawData.casts).map((cast) => {
+            const { name, episodeCredits } = cast;
+            const startYear = Math.max(episodeCredits?.yearRange?.year ?? 0, this.titleYear);
+            const endYear = Math.max(episodeCredits?.yearRange?.endYear ?? 0, startYear);
+            return {
+                name: name?.nameText?.text ?? "",
+                roles: (cast.characters ?? [])
+                    .filter((character) => character !== null)
+                    .map((character) => ({ name: character.name ?? "" })),
+                ...(episodeCredits && {
+                    episodeCredits: {
+                        endYear,
+                        startYear,
+                        totalEpisodes: episodeCredits.total ?? 0,
+                    },
+                }),
+                extraInfo: cast.category?.text ?? "",
+                otherNames: nodes(name?.akas).map((aka) => aka.text),
+                source: this.extractSourceFromId(name?.id ?? ""),
+                ...(name?.primaryImage?.url && { thumbnailImageUrl: name.primaryImage.url }),
+            };
+        });
     }
 
     get dates(): IDatesDetails {
-        const releaseDateData = this.titleApiRawData.releaseDate;
-        const releaseDate = new Date(
-            releaseDateData?.year ?? 0,
-            (releaseDateData?.month ?? 1) - 1,
-            releaseDateData?.day ?? 0
-        );
+        const { releaseDate, releaseYear } = this.titleApiRawData;
         return {
-            startCountry: releaseDateData?.country?.text ?? "",
-            startDate: releaseDate,
-            titleYear: this.titleApiRawData.releaseYear?.year ?? 0,
-            endYear: this.titleApiRawData.releaseYear?.endYear,
-            isEnded:
-                !!this.titleApiRawData.titleType?.isSeries &&
-                !!this.titleApiRawData.releaseYear?.endYear,
-            startYear: this.titleApiRawData.releaseYear?.year ?? 0,
+            startCountry: releaseDate?.country?.text ?? "",
+            // Keep the required Date shape without reporting a made-up year for unknown dates.
+            startDate: getReleaseDate(releaseDate, releaseYear?.year) ?? new Date(Number.NaN),
+            titleYear: this.titleYear,
+            endYear: releaseYear?.endYear,
+            isEnded: this.mainType === TitleMainType.Series && !!releaseYear?.endYear,
+            startYear: this.titleYear,
         };
     }
 
     get boxOffice(): IBoxOfficeDetails {
+        const { openingWeekendGross } = this.titleApiRawData;
         return {
             budget: this.titleApiRawData.productionBudget?.budget?.amount ?? 0,
             mainCountries: {
@@ -274,36 +317,29 @@ export class IMDBTitleDetailsResolver implements ITitleDetailsResolver {
                 countries: [], //TODO:
             },
             opening: {
-                amount: this.titleApiRawData.openingWeekendGross?.gross?.total?.amount ?? 0,
+                amount: openingWeekendGross?.gross?.total?.amount ?? 0,
                 countries: [],
-                date: dayjs(
-                    this.titleApiRawData.openingWeekendGross?.weekendEndDate,
-                    "YYYY-MM-DD"
-                ).toDate(),
+                date: getWeekendDate(openingWeekendGross?.weekendEndDate) ?? new Date(Number.NaN),
             },
             worldwide: this.titleApiRawData.lifetimeGross?.total?.amount ?? 0,
         };
     }
 
     get productionCompanies(): IProductionCompanyDetails[] {
-        return (
-            this.titleApiRawData.companyCredits?.edges
-                .map((i) => i.node)
-                .map((i) => ({
-                    name: i.company?.companyText?.text ?? "",
-                    extraInfo: i.category?.text,
-                })) ?? []
-        );
+        return nodes(this.titleApiRawData.companyCredits).map((credit) => ({
+            name: credit.company?.companyText?.text ?? "",
+            extraInfo: credit.category?.text,
+        }));
     }
 
     get taglines(): string[] {
-        return this.titleApiRawData.taglines?.edges.map((i) => i.node).map((i) => i.text) ?? [];
+        return nodes(this.titleApiRawData.taglines).map((tagline) => tagline.text);
     }
 
     get runtime(): IRuntimeDetails {
         return {
             seconds: this.titleApiRawData.runtime?.seconds ?? 0,
-            title: this.titleApiRawData.runtime?.displayableProperty?.value.plainText ?? "",
+            title: this.titleApiRawData.runtime?.displayableProperty?.value?.plainText ?? "",
         };
     }
 
@@ -317,139 +353,109 @@ export class IMDBTitleDetailsResolver implements ITitleDetailsResolver {
     }
 
     get goofs(): ITitleGoofItem[] {
-        return (
-            this.titleApiRawData.goofs?.edges
-                .map((i) => i.node)
-                .map((i) => ({
-                    details: i.text?.plainText ?? "",
-                    groupName: i.category?.text ?? "",
-                    isSpoiler: i.isSpoiler ?? false,
-                })) ?? []
-        );
+        return nodes(this.titleApiRawData.goofs).map((goof) => ({
+            details: goof.text?.plainText ?? "",
+            groupName: goof.category?.text ?? "",
+            isSpoiler: goof.isSpoiler ?? false,
+        }));
     }
 
     get quotes(): ITitleQuoteItem[] {
-        return (this.titleApiRawData.quotes?.edges ?? [])
-            .map((edge) => edge.node)
+        return nodes(this.titleApiRawData.quotes)
             .map((quote) => {
-                const lines =
-                    quote.lines
-                        ?.map((line) => ({
-                            characters:
-                                line.characters?.map((character) => ({
-                                    name: character.character ?? "",
-                                    playerName: character.name?.nameText.text ?? "",
-                                    playerSource: this.extractSourceFromId(
-                                        character.name?.id ?? ""
-                                    ),
-                                })) ?? [],
-                            line: line.text,
-                            stageDirection: line.stageDirection,
-                        }))
-                        .filter((line) => line.characters.length > 0) ?? [];
-
-                return lines.length
-                    ? {
-                          isSpoiler: quote.isSpoiler ?? false,
-                          lines,
-                      }
-                    : null;
+                const lines = (quote.lines ?? [])
+                    .filter((line) => line !== null)
+                    .map((line) => ({
+                        characters: (line.characters ?? [])
+                            .filter((character) => character !== null)
+                            .map((character) => ({
+                                name: character.character ?? "",
+                                playerName: character.name?.nameText?.text ?? "",
+                                playerSource: this.extractSourceFromId(character.name?.id ?? ""),
+                            })),
+                        line: line.text,
+                        stageDirection: line.stageDirection,
+                    }))
+                    .filter((line) => line.characters.length > 0);
+                return { isSpoiler: quote.isSpoiler ?? false, lines };
             })
-            .filter(Boolean) as ITitleQuoteItem[];
+            .filter((quote) => quote.lines.length > 0);
     }
 
     get awards(): IAwardDetails[] {
-        return (
-            this.titleApiRawData.awardNominations?.edges
-                .map((i) => i.node)
-                .map((i) => ({
-                    mainEvent: i.award?.event?.text ?? "",
-                    eventYear: i.award?.year ?? 0,
-                    subEvent: i.award?.eventEditionId ?? "",
-                    awardTitle: i.award?.text ?? "",
-                    outcome: i.isWinner ? AwardOutcome.Winner : AwardOutcome.Nominee,
-                    details: i.award?.text ?? "",
-                })) ?? []
-        );
+        return nodes(this.titleApiRawData.awardNominations).map((nomination) => ({
+            mainEvent: nomination.award?.event?.text ?? "",
+            eventYear: nomination.award?.year ?? 0,
+            subEvent: nomination.award?.eventEditionId ?? "",
+            awardTitle: nomination.award?.text ?? "",
+            outcome: nomination.isWinner ? AwardOutcome.Winner : AwardOutcome.Nominee,
+            details: nomination.award?.category?.text ?? nomination.award?.text ?? "",
+        }));
     }
 
     get keywords(): string[] {
-        return this.titleApiRawData.keywords.edges.map((i) => i.node).map((i) => i.text);
+        return nodes(this.titleApiRawData.keywords).map((keyword) => keyword.text);
+    }
+
+    private imageDetails(image: IMDBTitleApiRawData["primaryImage"]): IImageDetails {
+        return {
+            isThumbnail: false,
+            sourceType: Source.IMDB,
+            title: image?.caption?.plainText ?? "",
+            type: image?.type ?? "",
+            url: image?.url ?? "",
+            names: image?.names
+                ?.filter((person) => person !== null)
+                .map((person) => ({
+                    source: this.extractSourceFromId(person.id ?? ""),
+                    name: person.nameText?.text ?? "",
+                })),
+            ...(image?.width &&
+                image.height && {
+                    size: {
+                        width: image.width,
+                        height: image.height,
+                    },
+                }),
+        };
     }
 
     get allImages(): IImageDetails[] {
         return [
-            ...(this.titleApiRawData.posterImages?.edges ?? []),
-            ...(this.titleApiRawData.stillFrameImages?.edges ?? []),
-        ]
-            .map((edge) => edge.node)
-            .map((imageNode) => ({
-                isThumbnail: false,
-                sourceType: Source.IMDB,
-                title: imageNode.caption?.plainText ?? "",
-                type: imageNode.type ?? "",
-                url: imageNode.url ?? "",
-                names: imageNode.names?.map((nameEntry) => ({
-                    source: this.extractSourceFromId(nameEntry.id ?? ""),
-                    name: nameEntry.nameText?.text ?? "",
-                })),
-                ...(!!imageNode.width &&
-                    !!imageNode.height && {
-                        size: {
-                            width: imageNode.width,
-                            height: imageNode.height,
-                        },
-                    }),
-            }));
+            ...nodes(this.titleApiRawData.posterImages),
+            ...nodes(this.titleApiRawData.stillFrameImages),
+        ].map((image) => this.imageDetails(image));
     }
 
     get languages(): string[] {
-        return this.titleApiRawData.spokenLanguages?.spokenLanguages?.map((i) => i.text) || [];
+        return (this.titleApiRawData.spokenLanguages?.spokenLanguages ?? [])
+            .filter((language) => language !== null)
+            .map((language) => language.text);
     }
 
     get mainType(): TitleMainType {
-        let titleTypeId = this.titleApiRawData.titleType?.id;
-        if (titleTypeId === "tvSeries") {
-            titleTypeId = "series";
+        const { titleType } = this.titleApiRawData;
+        if (titleType?.isEpisode) {
+            return TitleMainType.SeriesEpisode;
         }
-        return (this.getEnumItemFromString(TitleMainType, titleTypeId ?? "") ??
-            TitleMainType.Movie) as TitleMainType;
+        return titleType?.isSeries ? TitleMainType.Series : getTitleType(titleType?.id);
     }
 
     get posterImage(): IImageDetails {
-        const pImage = this.titleApiRawData.primaryImage;
-        return {
-            isThumbnail: false,
-            sourceType: Source.IMDB,
-            title: pImage?.caption?.plainText ?? "",
-            type: pImage?.type ?? "",
-            url: pImage?.url ?? "",
-            names: pImage?.names?.map((i) => ({
-                name: i.nameText.text,
-                source: this.extractSourceFromId(i.id),
-            })),
-            ...(!!pImage?.width &&
-                !!pImage.height && {
-                    size: {
-                        width: pImage.width,
-                        height: pImage.height,
-                    },
-                }),
-            thumbnails: [],
-        };
+        return { ...this.imageDetails(this.titleApiRawData.primaryImage), thumbnails: [] };
     }
 
     get countriesOfOrigin(): string[] {
-        return this.titleApiRawData.countriesOfOrigin?.countries?.map((i) => i.text) ?? [];
+        return (this.titleApiRawData.countriesOfOrigin?.countries ?? [])
+            .filter((country) => country !== null)
+            .map((country) => country.text);
     }
 
     get allReleaseDates(): IReleaseDateDetails[] {
-        return this.titleApiRawData.releaseDates.edges
-            .map((i) => i.node)
-            .map((i) => ({
-                country: i.country?.text ?? "",
-                date: new Date(i.year ?? 0, i.month ?? 0, i.day ?? 0, 0, 0, 0, 0),
-            }));
+        return nodes(this.titleApiRawData.releaseDates).flatMap((entry) => {
+            const date = getReleaseDate(entry);
+            return date ? [{ country: entry.country?.text ?? "", date }] : [];
+        });
     }
 
     get ageCategoryTitle(): string {
@@ -458,34 +464,39 @@ export class IMDBTitleDetailsResolver implements ITitleDetailsResolver {
     }
 
     get allRates(): IRateDetails[] {
-        const metacriticRate = this.titleApiRawData.metacritic;
+        const metascore = this.titleApiRawData.metacritic?.metascore;
+        const rates = [this.mainRate];
+        if (typeof metascore?.score === "number") {
+            rates.push({
+                rate: metascore.score,
+                votesCount: metascore.reviewCount ?? 0,
+                rateSource: Source.MetaCritics,
+            });
+        }
+        return rates;
+    }
+}
 
-        return [
-            this.mainRate,
-            ...(metacriticRate
-                ? [
-                      {
-                          rate: metacriticRate.metascore?.score ?? 0,
-                          votesCount: metacriticRate.metascore?.reviewCount ?? 0,
-                          rateSource: Source.MetaCritics,
-                      },
-                  ]
-                : []),
-        ];
+function getFirstId(matches?: ({ id?: number } | null)[]) {
+    if (Array.isArray(matches)) {
+        return matches.find((match) => match?.id && Number.isSafeInteger(match.id) && match.id > 0)
+            ?.id;
     }
 }
 
 interface TMDBFindByImdbResponse {
-    movie_results?: Array<{ id?: number }>;
-    tv_results?: Array<{ id?: number }>;
+    movie_results?: ({ id?: number } | null)[];
+    tv_results?: ({ id?: number } | null)[];
 }
 
 interface TMDBVideosResponse {
-    results?: Array<{
-        id?: string;
-        key?: string;
-        name?: string;
-        site?: string;
-        type?: string;
-    }>;
+    results?: (TMDBVideo | null)[];
+}
+
+interface TMDBVideo {
+    id?: string;
+    key?: string;
+    name?: string;
+    site?: string;
+    type?: string;
 }

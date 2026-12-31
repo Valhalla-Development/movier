@@ -61,18 +61,10 @@ export const titleDetailsQuery = `
           }
         }
       }
-      meta {
-        publicationStatus
-      }
       titleType {
-        categories {
-          text
-        }
         id
-        canHaveEpisodes
         isEpisode
         isSeries
-        text
       }
       plot {
         plotText {
@@ -96,6 +88,9 @@ export const titleDetailsQuery = `
                 name
               }
               name {
+                primaryImage {
+                  url
+                }
                 akas(first: 100) {
                   edges {
                     node {
@@ -267,15 +262,10 @@ export const titleDetailsQuery = `
       }
       prestigiousAwardSummary {
         award {
-          category {
-            text
-          }
           event {
             text
           }
-          eventEditionId
           text
-          year
         }
         nominations
         wins
@@ -294,13 +284,6 @@ export const titleDetailsQuery = `
               text
               year
             }
-            id
-            forEpisodes {
-              titleText {
-                text
-              }
-            }
-            forSongTitles
             isWinner
           }
         }
@@ -320,7 +303,6 @@ export const titleDetailsQuery = `
               text
             }
             company {
-              id
               companyText {
                 text
               }
@@ -341,14 +323,9 @@ export const titleDetailsQuery = `
             amount
           }
         }
-        theaterCount
         weekendEndDate
-        weekendStartDate
       }
       rankedLifetimeGross(boxOfficeArea: DOMESTIC) {
-        boxOfficeAreaType {
-          text
-        }
         total {
           currency
           amount
@@ -365,7 +342,6 @@ export const titleDetailsQuery = `
           score
           reviewCount
         }
-        url
       }
     }
   }

@@ -1,368 +1,150 @@
-export interface IMDBTitleApiRawData {
-    akas: {
-        edges: {
-            node: {
-                country?: {
-                    text: string;
-                };
-                text: string;
-            };
-        }[];
-    };
-    awardNominations?: {
-        edges: {
-            node: {
-                award?: {
-                    category?: {
-                        text: string;
-                    };
-                    event?: {
-                        text: string;
-                    };
-                    eventEditionId?: string;
-                    text?: string;
-                    year?: number;
-                };
-                id: string;
-                forEpisodes?: {
-                    titleText: {
-                        text: string;
-                    };
-                }[];
-                forSongTitles?: string[];
-                isWinner?: boolean;
-            };
-        }[];
-    };
-    casts?: {
-        edges: {
-            node: {
-                category?: {
-                    text: string;
-                };
-                name?: {
-                    id: string;
-                    nameText: {
-                        text: string;
-                    };
-                    akas: {
-                        edges: {
-                            node: {
-                                text: string;
-                            };
-                        }[];
-                    };
-                };
+// IMDb can return a null connection or a deleted item alongside valid credits and images.
+export interface IMDBConnection<T> {
+    edges?: ({ node?: T | null } | null)[] | null;
+}
 
-                characters?: {
-                    name?: string;
-                }[];
-                episodeCredits?: {
-                    total?: number;
-                    yearRange?: {
-                        year?: number;
-                        endYear?: number;
-                    };
-                };
-            };
-        }[];
-    } | null;
-    certificate?: {
-        rating?: string;
+interface Text {
+    text: string;
+}
+
+interface Person {
+    id?: string;
+    nameText?: Text;
+}
+
+interface Credit {
+    category?: Text;
+    name?: Person | null;
+}
+
+interface CastCredit extends Credit {
+    characters?: ({ name?: string } | null)[];
+    episodeCredits?: {
+        total?: number;
+        yearRange?: {
+            year?: number;
+            endYear?: number;
+        };
     };
-    companyCredits?: {
-        edges: {
-            node: {
-                category?: {
-                    text: string;
-                };
-                company?: {
-                    id: string;
-                    companyText?: {
-                        text: string;
-                    };
-                };
-            };
-        }[];
-    };
-    countriesOfOrigin?: {
-        countries?: {
-            text: string;
-        }[];
-    };
-    directors: {
-        edges: {
-            node: {
-                category?: {
-                    text: string;
-                };
-                name?: {
-                    id: string;
-                    nameText: {
-                        text: string;
-                    };
-                };
-            };
-        }[];
-    };
-    genres?: {
-        genres: {
-            text: string;
-        }[];
-    };
-    goofs?: {
-        edges: {
-            node: {
-                text?: {
-                    plainText: string;
-                };
-                category?: {
-                    text: string;
-                };
-                isSpoiler?: boolean;
-            };
-        }[];
-    };
+    name?:
+        | (Person & {
+              akas?: IMDBConnection<Text> | null;
+              primaryImage?: { url?: string };
+          })
+        | null;
+}
+
+interface ReleaseDate {
+    country?: Text;
+    day?: number | null;
+    month?: number | null;
+    year?: number | null;
+}
+
+interface Money {
+    amount?: number;
+    currency?: string;
+}
+
+interface Image {
+    caption?: { plainText: string };
+    height?: number;
     id: string;
-    keywords: {
-        edges: {
-            node: {
-                text: string;
-            };
-        }[];
-    };
-    lifetimeGross?: {
-        total?: {
-            currency?: string;
-            amount?: number;
-        };
-    };
-    meta?: {
-        publicationStatus?: string;
-    };
-    metacritic?: {
-        metascore?: {
-            score?: number;
-            reviewCount?: number;
-        };
-        url?: string;
-    };
-    openingWeekendGross?: {
-        gross?: {
-            total?: {
-                currency?: string;
-                amount?: number;
-            };
-        };
-        theaterCount?: number;
-        weekendEndDate?: string;
-        weekendStartDate?: string;
-    };
-    originalTitleText?: {
-        text: string;
-    };
-    plot?: {
-        plotText?: {
-            plainText: string;
-        };
-    };
-    posterImages?: {
-        edges: {
-            node: {
-                caption?: {
-                    plainText: string;
-                };
-                height?: number;
-                width?: number;
-                id: string;
-                type?: string;
-                url?: string;
-                names?: {
-                    nameText: {
-                        text: string;
-                    };
-                    id: string;
-                }[];
-            };
-        }[];
-    };
-    prestigiousAwardSummary?: {
+    names?: (Person | null)[];
+    type?: string;
+    url?: string;
+    width?: number;
+}
+
+interface QuoteLine {
+    characters?: ({
+        character?: string;
+        name?: Person;
+    } | null)[];
+    stageDirection?: string;
+    text?: string;
+}
+
+export interface IMDBTitleApiRawData {
+    akas?: IMDBConnection<Text & { country?: Text }> | null;
+    awardNominations?: IMDBConnection<{
         award?: {
-            category?: {
-                text: string;
-            };
-            event?: {
-                text: string;
-            };
+            category?: Text;
+            event?: Text;
             eventEditionId?: string;
             text?: string;
             year?: number;
         };
+        isWinner?: boolean;
+    }>;
+    casts?: IMDBConnection<CastCredit> | null;
+    certificate?: { rating?: string };
+    companyCredits?: IMDBConnection<{
+        category?: Text;
+        company?: { companyText?: Text };
+    }>;
+    countriesOfOrigin?: { countries?: (Text | null)[] };
+    directors?: IMDBConnection<Credit> | null;
+    genres?: { genres?: (Text | null)[] };
+    goofs?: IMDBConnection<{
+        category?: Text;
+        isSpoiler?: boolean;
+        text?: { plainText: string };
+    }>;
+    id: string;
+    keywords?: IMDBConnection<Text> | null;
+    lifetimeGross?: { total?: Money };
+    metacritic?: {
+        metascore?: {
+            reviewCount?: number;
+            score?: number;
+        };
+    };
+    openingWeekendGross?: {
+        gross?: { total?: Money };
+        weekendEndDate?: string;
+    };
+    originalTitleText?: Text;
+    plot?: { plotText?: { plainText: string } };
+    posterImages?: IMDBConnection<Image>;
+    prestigiousAwardSummary?: {
+        award?: {
+            event?: Text;
+            text?: string;
+        };
         nominations?: number;
         wins?: number;
     };
-    primaryImage?: {
-        caption?: {
-            plainText: string;
-        };
-        height?: number;
-        width?: number;
-        id: string;
-        type?: string;
-        url?: string;
-        names?: {
-            nameText: {
-                text: string;
-            };
-            id: string;
-        }[];
-    };
-    producers: {
-        edges: {
-            node: {
-                category?: {
-                    text: string;
-                };
-                name?: {
-                    id: string;
-                    nameText: {
-                        text: string;
-                    };
-                };
-            };
-        }[];
-    };
-    productionBudget?: {
-        budget?: {
-            currency?: string;
-            amount?: number;
-        };
-    };
-    quotes?: {
-        edges: {
-            node: {
-                isSpoiler?: boolean;
-                lines?:
-                    | {
-                          characters?: {
-                              character?: string;
-                              name?: {
-                                  id: string;
-                                  nameText: {
-                                      text: string;
-                                  };
-                              };
-                          }[];
-                          stageDirection?: string;
-                          text?: string;
-                      }[]
-                    | null;
-            };
-        }[];
-    } | null;
-    rankedLifetimeGross?: {
-        boxOfficeAreaType?: {
-            text: string;
-        };
-        total?: {
-            currency?: string;
-            amount?: number;
-        };
-    };
+    primaryImage?: Image;
+    producers?: IMDBConnection<Credit> | null;
+    productionBudget?: { budget?: Money };
+    quotes?: IMDBConnection<{
+        isSpoiler?: boolean;
+        lines?: (QuoteLine | null)[] | null;
+    }> | null;
+    rankedLifetimeGross?: { total?: Money };
     ratingsSummary?: {
         aggregateRating?: number;
         voteCount?: number;
     };
-    releaseDate?: {
-        month: number;
-        year: number;
-        day: number;
-        country?: {
-            text: string;
-        };
-    };
-    releaseDates: {
-        edges: {
-            node: {
-                day?: number;
-                month?: number;
-                year?: number;
-                country?: {
-                    text: string;
-                };
-            };
-        }[];
-    };
+    releaseDate?: ReleaseDate | null;
+    releaseDates?: IMDBConnection<ReleaseDate> | null;
     releaseYear?: {
-        year?: number;
         endYear?: number;
+        year?: number;
     };
     runtime?: {
+        displayableProperty?: { value?: { plainText: string } };
         seconds?: number;
-        displayableProperty?: {
-            value: {
-                plainText: string;
-            };
-        };
     };
-    spokenLanguages?: {
-        spokenLanguages?: {
-            text: string;
-        }[];
-    };
-    stillFrameImages?: {
-        edges: {
-            node: {
-                caption?: {
-                    plainText: string;
-                };
-                height?: number;
-                width?: number;
-                id: string;
-                type?: string;
-                url?: string;
-                names?: {
-                    nameText: {
-                        text: string;
-                    };
-                    id: string;
-                }[];
-            };
-        }[];
-    };
-    taglines?: {
-        edges: {
-            node: {
-                text: string;
-            };
-        }[];
-    };
-    titleText: {
-        text: string;
-    };
+    spokenLanguages?: { spokenLanguages?: (Text | null)[] };
+    stillFrameImages?: IMDBConnection<Image>;
+    taglines?: IMDBConnection<Text>;
+    titleText?: Text | null;
     titleType?: {
-        categories?: {
-            text: string;
-        }[];
         id?: string;
-        canHaveEpisodes?: boolean;
         isEpisode?: boolean;
         isSeries?: boolean;
-        text?: string;
     };
-    writers: {
-        edges: {
-            node: {
-                category?: {
-                    text: string;
-                };
-                name?: {
-                    id: string;
-                    nameText: {
-                        text: string;
-                    };
-                };
-            };
-        }[];
-    };
+    writers?: IMDBConnection<Credit> | null;
 }
