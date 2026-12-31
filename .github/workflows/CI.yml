@@ -8,13 +8,16 @@ on:
   schedule:
     - cron: "0 0 * * *"
 
+permissions:
+  contents: read
+
 jobs:
   ci:
     runs-on: ubuntu-latest
     strategy:
       fail-fast: true
       matrix:
-        node-version: [22.13.0, 25.x]
+        node-version: [22.13.0, 24.x, 26.x]
     steps:
       - name: Checkout code
         uses: actions/checkout@v6
@@ -22,7 +25,11 @@ jobs:
         uses: actions/setup-node@v6
         with:
           node-version: ${{ matrix.node-version }}
-      - name: Install npm dependencies using yarn
-        run: yarn install
-      - name: Execute tests
-        run: yarn test
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.5.0"
+      - run: bun install --frozen-lockfile
+      - run: bun run lint
+      - run: bun run test
+      - run: npm run prepublish
+      - run: node -e "require('.')"

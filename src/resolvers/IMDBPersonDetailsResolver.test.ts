@@ -1,4 +1,4 @@
-import { describe, expect, it } from "@jest/globals";
+import { describe, expect, it } from "bun:test";
 import dayjs from "dayjs";
 import type { IPerson } from "../interfaces";
 import { IMDBPersonDetailsResolver } from "./IMDBPersonDetailsResolver";
@@ -92,7 +92,7 @@ const dataToTest: TestDataType[] = [
     },
 ];
 
-describe("test imdb name details resolver", () => {
+describe.skipIf(process.env.MOVIER_LIVE_TESTS !== "1")("test imdb name details resolver", () => {
     for (const testData of dataToTest) {
         it(
             `check ${testData.name} details`,
@@ -113,10 +113,10 @@ describe("test imdb name details resolver", () => {
                         testData.deathDate
                     );
                 }
-                if (nameDetails.birthPlace) {
+                if (testData.birthPlace) {
                     expect(nameDetails.birthPlace).toContain(testData.birthPlace);
                 }
-                if (nameDetails.deathPlace) {
+                if (testData.deathPlace) {
                     expect(nameDetails.deathPlace).toContain(testData.deathPlace);
                 }
 

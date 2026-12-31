@@ -28,31 +28,28 @@
     "node": ">=22.13.0"
   },
   "scripts": {
-    "test": "jest --config jest.config.ts --detectOpenHandles",
+    "test": "bun test --isolate",
+    "test:live": "MOVIER_LIVE_TESTS=1 bun test --isolate IMDBTitleDetailsResolver.test.ts IMDBPersonDetailsResolver.test.ts",
     "prepublish": "tsc",
     "lint": "tsc --noEmit -p tsconfig.json && biome check --files-ignore-unknown=true --diagnostic-level=error --no-errors-on-unmatched src",
     "lint:fix": "biome check --write --no-errors-on-unmatched --files-ignore-unknown=true src",
     "type-check": "tsc --noEmit"
   },
   "dependencies": {
-    "axios": "^1.22.0",
+    "axios": "^1.23.0",
     "change-case": "^5.4.4",
     "cheerio": "^1.2.0",
     "dayjs": "^1.11.23",
-    "domhandler": "^5.0.3",
-    "graphql": "^16.15.0",
+    "domhandler": "^6.0.1",
+    "graphql": "^17.2.0",
     "graphql-request": "^7.4.0"
   },
   "devDependencies": {
-    "@biomejs/biome": "^2.6.10",
-    "@jest/globals": "^30.5.2",
-    "@tsconfig/node22": "^22.0.7",
-    "@types/jest": "^30.0.0",
-    "@types/node": "^26.6.11",
-    "jest": "^30.5.2",
-    "ts-jest": "^29.4.15",
-    "ts-node": "^10.9.2",
-    "typescript": "^6.0.3",
-    "ultracite": "^8.3.2"
+    "@biomejs/biome": "^2.6.12",
+    "@tsconfig/node22": "^22.0.8",
+    "@types/bun": "^1.5.0",
+    "@types/node": "^26.6.12",
+    "typescript": "^7.1.2",
+    "ultracite": "^8.4.4"
   }
 }

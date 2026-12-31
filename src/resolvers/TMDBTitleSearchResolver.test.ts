@@ -1,20 +1,13 @@
-import { beforeEach, describe, expect, it, jest } from "@jest/globals";
+import { afterEach, describe, expect, it, mock, spyOn } from "bun:test";
 import { TitleMainType } from "../literals";
-import { tmdbGetRequest } from "../requestClient";
+import * as client from "../requestClient";
 import { TMDBTitleSearchResolver } from "./TMDBTitleSearchResolver";
 
-jest.mock("../requestClient", () => ({
-    tmdbGetRequest: jest.fn(),
-}));
-
-const mockedTMDBGetRequest = tmdbGetRequest as jest.MockedFunction<typeof tmdbGetRequest>;
-
 describe("tmdb title search resolver", () => {
-    beforeEach(() => {
-        mockedTMDBGetRequest.mockReset();
-    });
+    afterEach(() => mock.restore());
 
     it("maps tmdb search results to imdb-based title details", async () => {
+        const mockedTMDBGetRequest = spyOn(client, "tmdbGetRequest");
         mockedTMDBGetRequest
             .mockResolvedValueOnce({
                 results: [
@@ -40,9 +33,13 @@ describe("tmdb title search resolver", () => {
         expect(result[0].source.sourceId).toBe("tt0133093");
         expect(result[0].titleType).toBe(TitleMainType.Movie);
         expect(result[0].url).toBe("https://www.imdb.com/title/tt0133093/");
-        expect(mockedTMDBGetRequest).toHaveBeenNthCalledWith(1, "/search/multi", "token", {
-            query: "the matrix",
-            page: 1,
-        });
+        expect(mockedTMDBGetRequest.mock.calls[0].slice(0, 3)).toEqual([
+            "/search/multi",
+            "token",
+            {
+                query: "the matrix",
+                page: 1,
+            },
+        ]);
     });
 });

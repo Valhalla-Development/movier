@@ -1,19 +1,12 @@
-import { beforeEach, describe, expect, it, jest } from "@jest/globals";
-import { tmdbGetRequest } from "../requestClient";
+import { afterEach, describe, expect, it, mock, spyOn } from "bun:test";
+import * as client from "../requestClient";
 import { IMDBTitleDetailsResolver } from "./IMDBTitleDetailsResolver";
 
-jest.mock("../requestClient", () => ({
-    tmdbGetRequest: jest.fn(),
-}));
-
-const mockedTMDBGetRequest = tmdbGetRequest as jest.MockedFunction<typeof tmdbGetRequest>;
-
 describe("imdb title details resolver trailers", () => {
-    beforeEach(() => {
-        mockedTMDBGetRequest.mockReset();
-    });
+    afterEach(() => mock.restore());
 
     it("returns empty trailers when tmdb token is missing", async () => {
+        const mockedTMDBGetRequest = spyOn(client, "tmdbGetRequest");
         const resolver = new IMDBTitleDetailsResolver("https://www.imdb.com/title/tt1431045/");
         const trailers = await (
             resolver as unknown as {
@@ -25,6 +18,7 @@ describe("imdb title details resolver trailers", () => {
     });
 
     it("maps youtube videos from tmdb", async () => {
+        const mockedTMDBGetRequest = spyOn(client, "tmdbGetRequest");
         mockedTMDBGetRequest
             .mockResolvedValueOnce({
                 movie_results: [{ id: 293_660 }],
@@ -59,8 +53,12 @@ describe("imdb title details resolver trailers", () => {
         expect(trailers).toHaveLength(1);
         expect((trailers[0] as { id?: string }).id).toBe("abc");
         expect(mockedTMDBGetRequest).toHaveBeenCalledTimes(2);
-        expect(mockedTMDBGetRequest).toHaveBeenNthCalledWith(1, "/find/tt1431045", "token", {
-            external_source: "imdb_id",
-        });
+        expect(mockedTMDBGetRequest.mock.calls[0].slice(0, 3)).toEqual([
+            "/find/tt1431045",
+            "token",
+            {
+                external_source: "imdb_id",
+            },
+        ]);
     });
 });

@@ -1,4 +1,4 @@
-import { describe, expect, test } from "@jest/globals";
+import { describe, expect, test } from "bun:test";
 import type { IPersonDetails } from "../interfaces";
 import { Genre, Language, Source, TitleMainType } from "../literals";
 import { IMDBTitleDetailsResolver } from "./IMDBTitleDetailsResolver";
@@ -260,7 +260,7 @@ const titlesToTest: ITitleTestData[] = [
     },
 ];
 
-describe("imdb title details resolver", () => {
+describe.skipIf(process.env.MOVIER_LIVE_TESTS !== "1")("imdb title details resolver", () => {
     for (const testData of titlesToTest) {
         test(
             `check ${testData.name} ${testData.titleYear} result`,
@@ -390,11 +390,9 @@ describe("imdb title details resolver", () => {
                     expect(result.ageCategoryTitle.toLowerCase()).toBe(testData.ageCategory);
                 }
                 if (testData.languages !== undefined) {
-                    Array.from(new Array(testData.languages?.length)).forEach((_v, i) => {
-                        expect(result.languages[i].toLocaleLowerCase()).toBe(
-                            testData.languages?.[i]
-                        );
-                    });
+                    for (const [i, language] of testData.languages.entries()) {
+                        expect(result.languages[i].toLocaleLowerCase()).toBe(language);
+                    }
                 }
                 if (testData.firstCountriesOfOrigin !== undefined) {
                     expect(result.countriesOfOrigin[0].toLocaleLowerCase()).toBe(

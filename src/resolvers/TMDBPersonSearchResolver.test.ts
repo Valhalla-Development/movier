@@ -1,19 +1,12 @@
-import { beforeEach, describe, expect, it, jest } from "@jest/globals";
-import { tmdbGetRequest } from "../requestClient";
+import { afterEach, describe, expect, it, mock, spyOn } from "bun:test";
+import * as client from "../requestClient";
 import { TMDBPersonSearchResolver } from "./TMDBPersonSearchResolver";
 
-jest.mock("../requestClient", () => ({
-    tmdbGetRequest: jest.fn(),
-}));
-
-const mockedTMDBGetRequest = tmdbGetRequest as jest.MockedFunction<typeof tmdbGetRequest>;
-
 describe("tmdb person search resolver", () => {
-    beforeEach(() => {
-        mockedTMDBGetRequest.mockReset();
-    });
+    afterEach(() => mock.restore());
 
     it("maps tmdb person results to imdb-based people", async () => {
+        const mockedTMDBGetRequest = spyOn(client, "tmdbGetRequest");
         mockedTMDBGetRequest
             .mockResolvedValueOnce({
                 results: [
@@ -35,9 +28,13 @@ describe("tmdb person search resolver", () => {
         expect(result).toHaveLength(1);
         expect(result[0].source.sourceId).toBe("nm3592338");
         expect(result[0].url).toBe("https://www.imdb.com/name/nm3592338/");
-        expect(mockedTMDBGetRequest).toHaveBeenNthCalledWith(1, "/search/person", "token", {
-            query: "emilia clarke",
-            page: 1,
-        });
+        expect(mockedTMDBGetRequest.mock.calls[0].slice(0, 3)).toEqual([
+            "/search/person",
+            "token",
+            {
+                query: "emilia clarke",
+                page: 1,
+            },
+        ]);
     });
 });

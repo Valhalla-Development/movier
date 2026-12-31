@@ -374,10 +374,7 @@ export interface Award {
 }
 
 export type AwardTypename =
-    | "AwardDetails"
-    | "CreditCategory"
-    | "NameRelationType"
-    | "ProductionStage";
+    "AwardDetails" | "CreditCategory" | "NameRelationType" | "ProductionStage";
 
 export interface Character {
     __typename?: string;
