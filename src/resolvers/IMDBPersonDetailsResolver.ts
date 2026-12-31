@@ -35,18 +35,9 @@ import { formatHTMLText } from "../utils/formatHTMLText";
 import { getIMDBFullSizeImageFromThumbnailUrl } from "../utils/getIMDBFullSizeImageFromThumbnailUrl";
 import type { HtmlNode } from "../utils/html";
 import { attr, elements, parseHTML, textContent } from "../utils/html";
-import { getDate, getTitleType, isIMDBId, normalizeIMDBUrl } from "../utils/imdb";
+import { getDate, getTitleType, isIMDBId, normalizeIMDBUrl, rows, text } from "../utils/imdb";
 
 import { pickFields } from "../utils/selection";
-
-// Partial page payloads can include an empty object in place of a connection's edges.
-function rows<T>(value?: T[]): T[] {
-    return Array.isArray(value) ? value : [];
-}
-
-function text(value: unknown): string {
-    return typeof value === "string" ? value.trim() : "";
-}
 
 function titleSource(sourceId: string): ISourceDetails {
     return {

@@ -57,6 +57,47 @@ describe("IMDb title details", () => {
         expect(title.trailers).toEqual([]);
     });
 
+    it("ignores malformed nested lists without losing the rest of the title", async () => {
+        const graphql = spyOn(client, "graphqlRequest").mockResolvedValue({
+            title: {
+                id,
+                titleText: { text: 123 },
+                originalTitleText: { text: "Fallback" },
+                genres: { genres: {} },
+                akas: {
+                    edges: [
+                        {
+                            node: {
+                                text: "Worldwide",
+                                country: { text: "World-wide" },
+                                attributes: [null],
+                            },
+                        },
+                    ],
+                },
+                casts: { edges: [{ node: { characters: {}, name: { id: 42 } } }] },
+                quotes: {
+                    edges: [{ node: { lines: {} } }, { node: { lines: [{ characters: {} }] } }],
+                },
+                primaryImage: { names: {} },
+                spokenLanguages: { spokenLanguages: {} },
+                countriesOfOrigin: { countries: [null, { text: 123 }, { text: "Canada" }] },
+            },
+        });
+        const resolver = new IMDBTitleDetailsResolver(url);
+        const details = await resolver.getDetails();
+        expect(details.name).toBe("Fallback");
+        expect(details.worldWideName).toBe("Worldwide");
+        expect(details.genres).toEqual([]);
+        expect(details.casts[0].roles).toEqual([]);
+        expect(details.quotes).toEqual([]);
+        expect(details.posterImage.names).toEqual([]);
+        expect(details.languages).toEqual([]);
+        expect(details.countriesOfOrigin).toEqual(["Canada"]);
+        graphql.mockResolvedValueOnce({});
+        await expect(resolver.getDetails()).rejects.toMatchObject({ code: "INVALID_RESPONSE" });
+    });
+
     it("uses calendar months and ignores invalid dates without rolling them forward", async () => {
         mockTitle({
             releaseDate: { year: 2024, month: 12, day: null, country: { text: "Canada" } },

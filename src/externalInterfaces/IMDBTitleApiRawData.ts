@@ -66,7 +66,7 @@ interface QuoteLine {
 }
 
 export interface IMDBTitleApiRawData {
-    akas?: IMDBConnection<Text & { attributes?: Text[] | null; country?: Text }> | null;
+    akas?: IMDBConnection<Text & { attributes?: (Text | null)[] | null; country?: Text }> | null;
     awardNominations?: IMDBConnection<{
         award?: {
             category?: Text;

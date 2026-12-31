@@ -1,6 +1,15 @@
 import { IMDB_BASE_URL } from "../constants";
 import { TitleMainType } from "../literals";
 
+// Partial page payloads can include an empty object in place of a connection's edges.
+export function rows<T>(value?: T[] | null): T[] {
+    return Array.isArray(value) ? value : [];
+}
+
+export function text(value: unknown): string {
+    return typeof value === "string" ? value.trim() : "";
+}
+
 export function isIMDBId(id: unknown, prefix: "tt" | "nm"): id is string {
     return typeof id === "string" && id.startsWith(prefix) && /^(?:tt|nm)\d+$/u.test(id);
 }
