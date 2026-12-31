@@ -1,5 +1,4 @@
 import type { ITitleKey, TitleSelection } from "../interfaces";
-
 import { selectedKeys } from "../utils/selection";
 
 const name = "titleText { text } originalTitleText { text }";
@@ -110,6 +109,12 @@ const fields: Record<ITitleKey, string[]> = {
     ],
     languages: ["spokenLanguages { spokenLanguages { text } }"],
     mainType: [type],
+    episode: [
+        `series {
+            series { id titleText { text } }
+            displayableEpisodeNumber { displayableSeason { text } episodeNumber { text } }
+        }`,
+    ],
     posterImage: [`primaryImage { ${image} }`],
     countriesOfOrigin: ["countriesOfOrigin { countries { text } }"],
     allReleaseDates: [

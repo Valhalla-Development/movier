@@ -10,6 +10,7 @@ import type {
     IBoxOfficeDetails,
     ICastDetails,
     IDatesDetails,
+    IEpisodeDetails,
     IImageDetails,
     IPersonDetails,
     IProductionCompanyDetails,
@@ -55,6 +56,14 @@ function getReleaseDate(value: IMDBTitleApiRawData["releaseDate"], fallbackYear?
         month: value?.month ?? 1,
         day: value?.day ?? 1,
     });
+}
+
+function episodeNumber(text?: string) {
+    if (!(text && /^\d+$/u.test(text))) {
+        return;
+    }
+    const value = Number(text);
+    return Number.isSafeInteger(value) ? value : undefined;
 }
 
 function getWeekendDate(value?: string) {
@@ -325,20 +334,40 @@ export class IMDBTitleDetailsResolver implements ITitleDetailsResolver {
         };
     }
 
-    get boxOffice(): IBoxOfficeDetails {
-        const { openingWeekendGross } = this.titleApiRawData;
+    get episode(): IEpisodeDetails | undefined {
+        const parent = this.titleApiRawData.series?.series;
+        if (!isIMDBId(parent?.id, "tt")) {
+            return undefined;
+        }
+        const number = this.titleApiRawData.series?.displayableEpisodeNumber;
         return {
-            budget: this.titleApiRawData.productionBudget?.budget?.amount ?? 0,
+            seriesName: parent.titleText?.text ?? "",
+            seriesSource: this.extractSourceFromId(parent.id),
+            seasonNumber: episodeNumber(number?.displayableSeason?.text),
+            episodeNumber: episodeNumber(number?.episodeNumber?.text),
+        };
+    }
+
+    get boxOffice(): IBoxOfficeDetails {
+        const { openingWeekendGross, productionBudget, rankedLifetimeGross, lifetimeGross } =
+            this.titleApiRawData;
+        return {
+            budget: productionBudget?.budget?.amount ?? 0,
+            budgetCurrency: productionBudget?.budget?.currency ?? undefined,
             mainCountries: {
-                amount: this.titleApiRawData.rankedLifetimeGross?.total?.amount ?? 0,
-                countries: [], //TODO:
+                amount: rankedLifetimeGross?.total?.amount ?? 0,
+                currency: rankedLifetimeGross?.total?.currency ?? undefined,
+                // The domestic area is an aggregate without a country breakdown.
+                countries: [],
             },
             opening: {
                 amount: openingWeekendGross?.gross?.total?.amount ?? 0,
+                currency: openingWeekendGross?.gross?.total?.currency ?? undefined,
                 countries: [],
                 date: getWeekendDate(openingWeekendGross?.weekendEndDate) ?? new Date(Number.NaN),
             },
-            worldwide: this.titleApiRawData.lifetimeGross?.total?.amount ?? 0,
+            worldwide: lifetimeGross?.total?.amount ?? 0,
+            worldwideCurrency: lifetimeGross?.total?.currency ?? undefined,
         };
     }
 

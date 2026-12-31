@@ -25,6 +25,7 @@ export interface ITitle {
     dates: IDatesDetails;
     detailsLang: Language;
     directors: IPersonDetails[];
+    episode?: IEpisodeDetails;
     genres: Genre[];
     goofs: ITitleGoofItem[];
     keywords: string[];
@@ -113,6 +114,13 @@ export interface ICastDetails extends IPersonDetails {
     thumbnailImageUrl?: string;
 }
 
+export interface IEpisodeDetails {
+    episodeNumber?: number;
+    seasonNumber?: number;
+    seriesName: string;
+    seriesSource: ISourceDetails;
+}
+
 export interface EpisodeCreditsDetails {
     endYear: number;
     startYear: number;
@@ -164,16 +172,20 @@ export interface IReleaseDateDetails {
 
 export interface IBoxOfficeDetails {
     budget: number;
+    budgetCurrency?: string;
     mainCountries: {
         countries: string[];
         amount: number;
+        currency?: string;
     };
     opening: {
         countries: string[];
         amount: number;
+        currency?: string;
         date: Date;
     };
     worldwide: number;
+    worldwideCurrency?: string;
 }
 
 export interface IProductionCompanyDetails {

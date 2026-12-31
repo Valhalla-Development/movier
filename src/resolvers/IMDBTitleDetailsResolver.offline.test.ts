@@ -129,6 +129,53 @@ describe("IMDb title details", () => {
         expect(graphql.mock.calls[0][0]).toMatch(/goofs[^}]+isSpoiler/u);
     });
 
+    it("links episodes to their series, preserving season zero and omitting unknown numbers", async () => {
+        const api = mockTitle({
+            series: {
+                series: { id: "tt1234", titleText: { text: "Example show" } },
+                displayableEpisodeNumber: {
+                    displayableSeason: { text: "0" },
+                    episodeNumber: { text: "Special" },
+                },
+            },
+        });
+        const resolver = new IMDBTitleDetailsResolver(url);
+        const details = await resolver.getDetails({ select: { episode: true } });
+        expect(details.episode).toEqual({
+            seriesName: "Example show",
+            seriesSource: {
+                sourceId: "tt1234",
+                sourceUrl: "https://www.imdb.com/title/tt1234/",
+                sourceType: Source.IMDB,
+            },
+            seasonNumber: 0,
+            episodeNumber: undefined,
+        });
+        expect(api.mock.calls[0][0]).toContain("displayableEpisodeNumber");
+        api.mockResolvedValueOnce({ title: { id, series: null } });
+        expect((await resolver.getDetails({ select: { episode: true } })).episode).toBeUndefined();
+    });
+
+    it("keeps each box office figure in its reported currency", async () => {
+        mockTitle({
+            productionBudget: { budget: { amount: 500, currency: "EUR" } },
+            openingWeekendGross: { gross: { total: { amount: 250, currency: "GBP" } } },
+            rankedLifetimeGross: { total: { amount: 900, currency: "CAD" } },
+            lifetimeGross: { total: { amount: 1400, currency: "USD" } },
+        });
+        const { boxOffice } = await new IMDBTitleDetailsResolver(url).getDetails({
+            select: { boxOffice: true },
+        });
+        expect(boxOffice).toMatchObject({
+            budget: 500,
+            budgetCurrency: "EUR",
+            opening: { amount: 250, currency: "GBP" },
+            mainCountries: { amount: 900, currency: "CAD" },
+            worldwide: 1400,
+            worldwideCurrency: "USD",
+        });
+    });
+
     it("normalizes series and cast years even for sparse names and missing aliases", async () => {
         mockTitle({
             titleType: { id: "tvMiniSeries" },

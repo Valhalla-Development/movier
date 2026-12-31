@@ -261,9 +261,20 @@ const titlesToTest: ITitleTestData[] = [
 ];
 
 describe.skipIf(process.env.MOVIER_LIVE_TESTS !== "1")("imdb title details resolver", () => {
+    test("reads parent series and numbering for a selected episode", async () => {
+        const resolver = new IMDBTitleDetailsResolver("https://www.imdb.com/title/tt1480055/");
+        const result = await resolver.getDetails({ select: { mainType: true, episode: true } });
+        expect(result.mainType).toBe(TitleMainType.SeriesEpisode);
+        expect(result.episode).toMatchObject({
+            seriesSource: { sourceId: "tt0944947" },
+            seasonNumber: 1,
+            episodeNumber: 1,
+        });
+    }, 20_000);
+
     for (const testData of titlesToTest) {
         test(
-            `check ${testData.name} ${testData.titleYear} result`,
+            `check ${testData.name} (${testData.sourceId})`,
             async () => {
                 const resolver = new IMDBTitleDetailsResolver(testData.url);
                 const result = await resolver.getDetails();

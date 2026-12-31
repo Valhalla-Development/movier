@@ -137,6 +137,13 @@ export interface IMDBTitleApiRawData {
         displayableProperty?: { value?: { plainText: string } };
         seconds?: number;
     };
+    series?: {
+        displayableEpisodeNumber?: {
+            displayableSeason?: Text | null;
+            episodeNumber?: Text | null;
+        } | null;
+        series?: { id?: string; titleText?: Text } | null;
+    } | null;
     spokenLanguages?: { spokenLanguages?: (Text | null)[] };
     stillFrameImages?: IMDBConnection<Image>;
     taglines?: IMDBConnection<Text>;
