@@ -59,7 +59,7 @@ body:
       label: Screenshots and Additional Info
       description: |
         Provide any relevant additional information such as screenshots or other details here.
-        
+
         Tip: You can attach images files by clicking this area to highlight it and then dragging files in.
     validations:
       required: false

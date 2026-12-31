@@ -12,6 +12,17 @@
       }
     }
   },
+  "overrides": [
+    {
+      "includes": ["examples/results/*.json"],
+      "json": {
+        "formatter": {
+          "expand": "always",
+          "trailingNewline": false
+        }
+      }
+    }
+  ],
   "javascript": {
     "formatter": {
       "indentWidth": 4,

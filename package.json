@@ -2,18 +2,22 @@
   "name": "@valhalladev/movier",
   "version": "4.2.2",
   "description": "Search TMDB and retrieve IMDb movie, series and person details in Node.js and Bun",
-  "license": "MIT",
-  "author": "Ragnar Lothbrok <ragnarlothbrokjr@proton.me> and Zoha banam <zoha.banam@gmail.com> (https://www.linkedin.com/in/zoha-banam)",
+  "keywords": [
+    "imdb",
+    "movie",
+    "series",
+    "tv shows"
+  ],
   "homepage": "https://github.com/Valhalla-Development/movier",
+  "bugs": {
+    "url": "https://github.com/Valhalla-Development/movier/issues"
+  },
   "repository": {
     "type": "git",
     "url": "https://github.com/Valhalla-Development/movier.git"
   },
-  "bugs": {
-    "url": "https://github.com/Valhalla-Development/movier/issues"
-  },
-  "main": "dist/src/index.js",
-  "types": "dist/src/index.d.ts",
+  "license": "MIT",
+  "author": "Ragnar Lothbrok <ragnarlothbrokjr@proton.me> and Zoha banam <zoha.banam@gmail.com> (https://www.linkedin.com/in/zoha-banam)",
   "exports": {
     ".": {
       "import": {
@@ -31,27 +35,20 @@
     "./dist/src/*": "./dist/src/*.js",
     "./*": "./*"
   },
+  "main": "dist/src/index.js",
+  "types": "dist/src/index.d.ts",
   "files": [
     "dist/src",
     "!dist/src/**/*.test.*"
   ],
-  "keywords": [
-    "imdb",
-    "movie",
-    "series",
-    "tv shows"
-  ],
-  "engines": {
-    "node": ">=22.13.0"
-  },
   "scripts": {
-    "test": "bun test --isolate",
-    "test:live": "MOVIER_LIVE_TESTS=1 bun test --isolate IMDBTitleDetailsResolver.test.ts IMDBPersonDetailsResolver.test.ts",
     "build": "tsc -p tsconfig.build.json",
-    "prepublish": "npm run build",
-    "test:package": "node scripts/verifyPackage.mjs",
     "lint": "tsc --noEmit -p tsconfig.json && biome check --files-ignore-unknown=true --diagnostic-level=error --no-errors-on-unmatched src scripts",
     "lint:fix": "biome check --write --no-errors-on-unmatched --files-ignore-unknown=true src scripts",
+    "prepublish": "npm run build",
+    "test": "bun test --isolate",
+    "test:live": "MOVIER_LIVE_TESTS=1 bun test --isolate IMDBTitleDetailsResolver.test.ts IMDBPersonDetailsResolver.test.ts",
+    "test:package": "node scripts/verifyPackage.mjs",
     "type-check": "tsc --noEmit"
   },
   "dependencies": {
@@ -67,5 +64,8 @@
     "graphql": "^17.2.0",
     "typescript": "^7.1.2",
     "ultracite": "^8.4.4"
+  },
+  "engines": {
+    "node": ">=22.13.0"
   }
 }

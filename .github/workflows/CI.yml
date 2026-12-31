@@ -2,9 +2,9 @@ name: Movier package CI workflow
 
 on:
   push:
-    branches: [main]
+    branches: [ main ]
   pull_request:
-    branches: [main]
+    branches: [ main ]
   schedule:
     - cron: "0 0 * * *"
 
@@ -17,7 +17,7 @@ jobs:
     strategy:
       fail-fast: true
       matrix:
-        node-version: [22.13.0, 24.x, 26.x]
+        node-version: [ 22.13.0, 24.x, 26.x ]
     steps:
       - name: Checkout code
         uses: actions/checkout@v6
@@ -34,3 +34,6 @@ jobs:
       - run: bun run build
       - run: bun run test:package
       - run: bun scripts/verifyPackage.mjs
+      - name: Verify public IMDb lookups
+        if: github.event_name == 'schedule' && matrix.node-version == '24.x'
+        run: bun run test:live
