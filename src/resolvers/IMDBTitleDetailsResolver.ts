@@ -3,7 +3,7 @@ import type {
     IMDBConnection,
     IMDBTitleApiRawData,
 } from "../externalInterfaces/IMDBTitleApiRawData";
-import { titleDetailsQuery } from "../gql/titleDetailsQuery";
+import { buildTitleQuery, selectedFields, titleDetailsQuery } from "../gql/titleDetailsQuery";
 import type {
     IAwardDetails,
     IAwardsSummaryDetails,
@@ -24,6 +24,8 @@ import type {
     ITitleGoofItem,
     ITitleQuoteItem,
     ITrailerDetails,
+    TitleResult,
+    TitleSelection,
 } from "../interfaces";
 import { AwardOutcome, Genre, IMDBPathType, Language, Source, TitleMainType } from "../literals";
 import { MovierError } from "../MovierError";
@@ -31,6 +33,16 @@ import { graphqlRequest, tmdbGetRequest } from "../requestClient";
 import { convertIMDBTitleIdToUrl } from "../utils/convertIMDBTitleIdToUrl";
 import { extractIMDBIdFromUrl } from "../utils/extractIMDBIdFromUrl";
 import { getDate, getTitleType, isIMDBId } from "../utils/imdb";
+
+type TitleFields = Omit<ITitle, "trailers">;
+
+function copyField<K extends keyof TitleFields>(
+    target: Partial<TitleFields>,
+    source: TitleFields,
+    key: K
+) {
+    target[key] = source[key];
+}
 
 function nodes<T>(connection?: IMDBConnection<T> | null): T[] {
     const result: T[] = [];
@@ -68,54 +80,64 @@ export class IMDBTitleDetailsResolver implements ITitleDetailsResolver {
         this.url = url;
     }
 
-    async getDetails(opts?: ITitleDetailsResolverOptions): Promise<ITitle> {
+    async getDetails<const S extends TitleSelection | undefined = undefined>(
+        opts?: ITitleDetailsResolverOptions<S>
+    ): Promise<TitleResult<S>> {
         const options = { signal: opts?.signal, timeoutMs: opts?.timeoutMs };
-        await this.getTitleRawDetails(options);
+        options.signal?.throwIfAborted();
+        const { titleId } = this;
+        const keys = selectedFields(opts?.select);
+        const query = opts?.select === undefined ? titleDetailsQuery : buildTitleQuery(keys);
+        if (query) {
+            this.titleApiRawData = await IMDBTitleDetailsResolver.fetchTitle(
+                titleId,
+                query,
+                options
+            );
+        }
+        // Copy the current response before waiting for trailers. A concurrent lookup
+        // on this resolver may request a different set of provider fields.
+        const result: Partial<ITitle> = {};
+        for (const key of keys) {
+            if (key !== "trailers") {
+                copyField(result, this, key);
+            }
+        }
+        if (keys.includes("trailers")) {
+            result.trailers = await this.getTrailersFromTMDB(opts?.tmdbReadAccessToken, options);
+        }
+        return result as TitleResult<S>;
+    }
 
-        return {
-            detailsLang: Language.English,
-            mainSource: this.mainSource,
-            allSources: [this.mainSource],
-            name: this.name,
-            worldWideName: this.worldWideName,
-            otherNames: this.otherNames,
-            titleYear: this.titleYear,
-            genres: this.genres,
-            directors: this.directors,
-            writers: this.writers,
-            producers: this.producers,
-            mainRate: this.mainRate,
-            plot: this.titleApiRawData.plot?.plotText?.plainText ?? "",
-            casts: this.casts,
-            allRates: this.allRates,
-            dates: this.dates,
-            boxOffice: this.boxOffice,
-            productionCompanies: this.productionCompanies,
-            taglines: this.taglines,
-            runtime: this.runtime,
-            keywords: this.keywords,
-            awards: this.awards,
-            awardsSummary: this.awardsSummary,
-            quotes: this.quotes,
-            goofs: this.goofs,
-            allImages: this.allImages,
-            languages: this.languages,
-            mainType: this.mainType,
-            posterImage: this.posterImage,
-            countriesOfOrigin: this.countriesOfOrigin,
-            allReleaseDates: this.allReleaseDates,
-            ageCategoryTitle: this.ageCategoryTitle,
-            trailers: await this.getTrailersFromTMDB(opts?.tmdbReadAccessToken, options),
-        };
+    readonly detailsLang = Language.English;
+
+    get allSources(): ISourceDetails[] {
+        return [this.mainSource];
+    }
+
+    get plot(): string {
+        return this.titleApiRawData.plot?.plotText?.plainText ?? "";
     }
 
     async getTitleRawDetails(options?: IRequestOptions) {
+        this.titleApiRawData = await IMDBTitleDetailsResolver.fetchTitle(
+            this.titleId,
+            titleDetailsQuery,
+            options
+        );
+    }
+
+    private get titleId() {
         const titleId = extractIMDBIdFromUrl(this.url, "tt");
         if (!isIMDBId(titleId, "tt")) {
             throw new TypeError("Invalid IMDb title ID");
         }
+        return titleId;
+    }
+
+    private static async fetchTitle(titleId: string, query: string, options?: IRequestOptions) {
         const rawData = await graphqlRequest<{ title?: IMDBTitleApiRawData | null } | null>(
-            titleDetailsQuery,
+            query,
             { titleId },
             options
         );
@@ -126,7 +148,7 @@ export class IMDBTitleDetailsResolver implements ITitleDetailsResolver {
         if (!(title.id || title.titleText?.text || title.originalTitleText?.text)) {
             throw new MovierError("INVALID_RESPONSE", "IMDb returned an invalid title");
         }
-        this.titleApiRawData = title;
+        return title;
     }
 
     private async getTrailersFromTMDB(

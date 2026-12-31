@@ -56,10 +56,28 @@ export interface IRequestOptions {
     timeoutMs?: number;
 }
 
-export interface ITitleDetailsResolverOptions extends IRequestOptions {
-    select?: Partial<{
-        [key in ITitleKey]: boolean;
-    }>;
+export type TitleSelection = Partial<Record<ITitleKey, boolean>>;
+
+type SelectedKeys<S> = {
+    [K in keyof S]-?: S[K] extends true ? K : never;
+}[keyof S] &
+    ITitleKey;
+
+type DynamicKeys<S> = {
+    [K in keyof S]-?: boolean extends S[K] ? K : never;
+}[keyof S] &
+    ITitleKey;
+
+/** Literal selections guarantee their true keys. Runtime switches produce optional fields. */
+export type TitleResult<S extends TitleSelection | undefined = undefined> = S extends TitleSelection
+    ? Pick<ITitle, SelectedKeys<S>> & Partial<Pick<ITitle, DynamicKeys<S>>>
+    : ITitle;
+
+export interface ITitleDetailsResolverOptions<
+    S extends TitleSelection | undefined = TitleSelection | undefined,
+> extends IRequestOptions {
+    /** Include only the fields explicitly set to true. Omit to fetch the full title. */
+    select?: S;
     tmdbReadAccessToken?: string;
 }
 
@@ -218,7 +236,9 @@ export interface IAwardsSummaryDetails {
 }
 
 export interface ITitleDetailsResolver {
-    getDetails: (opts?: ITitleDetailsResolverOptions) => Promise<ITitle | undefined>;
+    getDetails: <const S extends TitleSelection | undefined = undefined>(
+        opts?: ITitleDetailsResolverOptions<S>
+    ) => Promise<TitleResult<S> | undefined>;
 }
 
 export interface ITitleSearchResolver {

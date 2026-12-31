@@ -1,4 +1,9 @@
-import type { IFoundedTitleDetails, ITitle, ITitleDetailsResolverOptions } from "./interfaces";
+import type {
+    IFoundedTitleDetails,
+    ITitleDetailsResolverOptions,
+    TitleResult,
+    TitleSelection,
+} from "./interfaces";
 import { MovierError } from "./MovierError";
 import { IMDBTitleDetailsResolver } from "./resolvers/IMDBTitleDetailsResolver";
 import type { SearchTitleByNameOptions } from "./titleSearcher";
@@ -6,26 +11,28 @@ import { searchTitleByName } from "./titleSearcher";
 import { convertIMDBTitleIdToUrl } from "./utils/convertIMDBTitleIdToUrl";
 import { normalizeIMDBUrl } from "./utils/imdb";
 
-export async function getTitleDetailsByUrl(
+export async function getTitleDetailsByUrl<const S extends TitleSelection | undefined = undefined>(
     titleUrl: string,
-    opts?: ITitleDetailsResolverOptions
-): Promise<ITitle> {
+    opts?: ITitleDetailsResolverOptions<S>
+): Promise<TitleResult<S>> {
     const url = normalizeIMDBUrl(titleUrl, "tt");
     return await new IMDBTitleDetailsResolver(url).getDetails(opts);
 }
 
-export function getTitleDetailsByFoundedTitleDetails(
+export function getTitleDetailsByFoundedTitleDetails<
+    const S extends TitleSelection | undefined = undefined,
+>(
     foundedTitleDetails: IFoundedTitleDetails,
-    opts?: ITitleDetailsResolverOptions
-): Promise<ITitle> {
+    opts?: ITitleDetailsResolverOptions<S>
+): Promise<TitleResult<S>> {
     return getTitleDetailsByUrl(foundedTitleDetails.url, opts);
 }
 
-export async function getTitleDetailsByName(
+export async function getTitleDetailsByName<const S extends TitleSelection | undefined = undefined>(
     titleName: string,
     search: SearchTitleByNameOptions = {},
-    opts?: ITitleDetailsResolverOptions
-): Promise<ITitle> {
+    opts?: ITitleDetailsResolverOptions<S>
+): Promise<TitleResult<S>> {
     const [match] = await searchTitleByName(titleName, {
         ...search,
         limit: 1,
@@ -44,9 +51,8 @@ export async function getTitleDetailsByName(
     });
 }
 
-export async function getTitleDetailsByIMDBId(
-    titleId: string,
-    opts?: ITitleDetailsResolverOptions
-): Promise<ITitle> {
+export async function getTitleDetailsByIMDBId<
+    const S extends TitleSelection | undefined = undefined,
+>(titleId: string, opts?: ITitleDetailsResolverOptions<S>): Promise<TitleResult<S>> {
     return await getTitleDetailsByUrl(convertIMDBTitleIdToUrl(titleId), opts);
 }
