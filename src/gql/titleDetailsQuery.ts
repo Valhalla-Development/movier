@@ -1,6 +1,4 @@
-import { gql } from "graphql-request";
-
-export const titleDetailsQuery = gql`
+export const titleDetailsQuery = `
   query GetTitleDetails($titleId: ID!) {
     title(id: $titleId) {
       id

@@ -81,7 +81,7 @@ export class IMDBTitleDetailsResolver implements ITitleDetailsResolver {
 
     async getTitleRawDetails() {
         const titleId = extractIMDBIdFromUrl(this.url, "tt");
-        const rawData = await graphqlRequest(titleDetailsQuery, {
+        const rawData = await graphqlRequest<{ title: IMDBTitleApiRawData }>(titleDetailsQuery, {
             titleId,
         });
         this.titleApiRawData = rawData.title;

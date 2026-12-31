@@ -49,7 +49,14 @@ export interface ITitle {
 
 export type ITitleKey = keyof ITitle;
 
-export interface ITitleDetailsResolverOptions {
+export interface IRequestOptions {
+    /** Cancel pending and queued requests for this lookup. */
+    signal?: AbortSignal;
+    /** Per-request deadline in milliseconds. Defaults to 15 seconds. */
+    timeoutMs?: number;
+}
+
+export interface ITitleDetailsResolverOptions extends IRequestOptions {
     select?: Partial<{
         [key in ITitleKey]: boolean;
     }>;
@@ -222,7 +229,7 @@ export interface IPersonSearchResolver {
 }
 
 export interface IPersonDetailsResolver {
-    getDetails: () => Promise<IPerson | undefined>;
+    getDetails: (opts?: IRequestOptions) => Promise<IPerson | undefined>;
 }
 
 export interface IPerson {

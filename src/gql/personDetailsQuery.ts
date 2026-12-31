@@ -1,6 +1,4 @@
-import { gql } from "graphql-request";
-
-export const personDetailsQuery = gql`
+export const personDetailsQuery = `
   query PersonDetails($id: ID!) {
     name(id: $id) {
       nameText {
