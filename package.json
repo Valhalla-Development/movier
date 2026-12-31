@@ -43,8 +43,8 @@
   ],
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
-    "lint": "tsc --noEmit -p tsconfig.json && biome check --files-ignore-unknown=true --diagnostic-level=error --no-errors-on-unmatched src scripts",
-    "lint:fix": "biome check --write --no-errors-on-unmatched --files-ignore-unknown=true src scripts",
+    "lint": "tsc --noEmit -p tsconfig.json && biome check --files-ignore-unknown=true .",
+    "lint:fix": "biome check --write --files-ignore-unknown=true .",
     "prepublish": "npm run build",
     "test": "bun test --isolate",
     "test:live": "MOVIER_LIVE_TESTS=1 bun test --isolate IMDBTitleDetailsResolver.test.ts IMDBPersonDetailsResolver.test.ts",

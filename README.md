@@ -1,7 +1,7 @@
 <div align="center">
   <img id="top" src="https://raw.githubusercontent.com/Zoha/files/master/movier/images/movier%20image%20v1.jpg" width="100%" alt="movier package image">
 
-# 🎥 Movier: Lightweight IMDb scraping helpers for movies, series, and celeb data inside your Node.js app 🚀
+# 🎥 Movier · IMDb details and TMDB search for Node.js and Bun 🚀
 
   <p>
     <a href="https://discord.gg/Q3ZhdRJ"><img src="https://img.shields.io/discord/495602800802398212.svg?colorB=5865F2&logo=discord&logoColor=white&style=for-the-badge" alt="Discord"></a>
@@ -17,155 +17,183 @@
 </div>
 
 ---
-## 🌟 Welcome to movier, an IMDb Data Scraping Library!
 
-> **Note:** IMDb web search scraping is no longer reliable. `searchTitleByName`, `searchPersonByName`, `getTitleDetailsByName`, and `getPersonDetailsByName` now require a TMDB Read Access Token passed per call via `tmdbReadAccessToken`.
->
-> Create a TMDB token here: https://www.themoviedb.org/settings/api
->
-> Trailer data in title details now uses TMDB when `tmdbReadAccessToken` is provided. Without a token, `trailers` returns an empty array.
+## 🌟 Get started
+
+Movier looks up movies, series, episodes and people. **Already have an IMDb ID or URL?** You can fetch details without a token. Searches by name use TMDB and require a [TMDB Read Access Token](https://www.themoviedb.org/settings/api) on each call.
 
 ## 🛠️ Installation
 
-> Requires Node.js **>= 22.13.0** (we recommend Bun; if you’re using another runtime, make sure it’s at least 22.13.0).
+Use Node.js **22.13.0 or newer** or Bun. Install with your preferred package manager.
 
-Install movier using your preferred package manager:
-
-**Bun:**
 ```bash
 bun add @valhalladev/movier
-```
-
-**Yarn:**
-```bash
+# or
+npm install @valhalladev/movier
+# or
 yarn add @valhalladev/movier
-```
-
-**npm:**
-```bash
-npm install @valhalladev/movier --save
 ```
 
 ## 🚀 Usage
 
-Import the functions you need:
+### Look up a title or person by ID
+
+```typescript
+import { getPersonDetailsByIMDBId, getTitleDetailsByIMDBId } from "@valhalladev/movier";
+
+const movie = await getTitleDetailsByIMDBId("tt0816692", {
+    select: { name: true, titleYear: true, mainRate: true },
+});
+console.log(movie.name, movie.titleYear, movie.mainRate.rate);
+
+const person = await getPersonDetailsByIMDBId("nm2225369", {
+    select: { name: true, birthDate: true },
+});
+console.log(person.name, person.birthDate?.getFullYear());
+```
+
+Omit `select` for a full result. With `select`, only fields set to `true` are returned. TypeScript infers those keys. Small selections skip unrelated GraphQL fields and page requests. With an ID or URL, `select: {}` returns `{}` without a network request. Selecting only local metadata such as `mainSource` also skips the provider and does not check that the record exists.
+
+**Compatibility note.** Earlier GraphQL versions ignored `select`. Remove it if your code relies on getting the full object.
+
+### Look up an IMDb link
+
+```typescript
+import { getPersonDetailsByUrl, getTitleDetailsByUrl } from "@valhalladev/movier";
+
+const episode = await getTitleDetailsByUrl("https://www.imdb.com/title/tt1480055/", {
+    select: { name: true, episode: true },
+});
+console.log(episode.episode?.seriesName, episode.episode?.seasonNumber);
+
+const profile = await getPersonDetailsByUrl("https://www.imdb.com/name/nm2225369/");
+console.log(profile.knownFor);
+```
+
+Use `tt` IDs for titles and `nm` IDs for people. Movier accepts links on `imdb.com`, `www.imdb.com` and `m.imdb.com`, including locale prefixes and shared links with tracking parameters. It rebuilds the canonical HTTPS URL before fetching a page.
+
+### Search by name
+
+Keep your token on the server. Movier reads it from the options you pass in the call. This example reads the value from your application's environment.
 
 ```typescript
 import {
-  getTitleDetailsByName,
-  getTitleDetailsByUrl,
-  getTitleDetailsByIMDBId,
-  getTitleDetailsByFoundedTitleDetails,
-  searchTitleByName,
-  getPersonDetailsByName,
-  getPersonDetailsByUrl,
-  getPersonDetailsByIMDBId,
-  getPersonDetailsByFoundedPersonDetails,
-  searchPersonByName,
-  TitleMainType,
+    getPersonDetailsByName,
+    getTitleDetailsByName,
+    searchPersonByName,
+    searchTitleByName,
+    TitleMainType,
 } from "@valhalladev/movier";
+
+const tmdbReadAccessToken = process.env.TMDB_READ_ACCESS_TOKEN?.trim();
+if (!tmdbReadAccessToken) {
+    throw new Error("Set TMDB_READ_ACCESS_TOKEN to search by name.");
+}
+
+const auth = { tmdbReadAccessToken };
+const movies = await searchTitleByName("Interstellar", {
+    ...auth,
+    specificType: TitleMainType.Movie,
+    year: 2014,
+    limit: 5,
+});
+const people = await searchPersonByName("Jennifer Lawrence", {
+    ...auth,
+    exactMatch: true,
+});
+
+// Resolve the first usable match. Title details options are the third argument.
+const film = await getTitleDetailsByName("Interstellar (2014)", auth, {
+    select: { name: true, plot: true, trailers: true },
+});
+const actor = await getPersonDetailsByName("Jennifer Lawrence", {
+    ...auth,
+    select: { name: true, filmography: true },
+});
 ```
 
-Or use the default export:
+| Search option  | Behavior                                                                                                           |
+| -------------- | ------------------------------------------------------------------------------------------------------------------ |
+| `page`         | TMDB page from 1 to 500. Defaults to 1.                                                                            |
+| `limit`        | Up to 25 unique IMDb matches from this page. Use 1 for the top match.                                              |
+| `exactMatch`   | Ignores case and repeated whitespace. Titles can also match their original name.                                   |
+| `specificType` | Restricts title searches to `TitleMainType.Movie` or `TitleMainType.Series`, the two types exposed by TMDB search. |
+| `year`         | Filters titles by release year. Use `year: null` to keep a numeric suffix such as the one in `Blade Runner 2049`.  |
+
+Without an explicit `year`, a trailing year like `2014` or `(2014)` boosts matches from that year. Each result includes an IMDb URL, source ID, thumbnail URL and ranking score. Results without a usable IMDb ID are skipped. A failed ID lookup can leave a shorter list. Authentication, rate-limit and complete provider failures reject the search.
+
+### Fetch a match without searching again
 
 ```typescript
-import movier from "@valhalladev/movier";
+import {
+    getPersonDetailsByFoundedPersonDetails,
+    getTitleDetailsByFoundedTitleDetails,
+} from "@valhalladev/movier";
+
+// Use the movies, people and auth values from the previous example.
+if (movies[0]) {
+    const title = await getTitleDetailsByFoundedTitleDetails(movies[0], auth);
+    console.log(title.trailers);
+}
+if (people[0]) {
+    const person = await getPersonDetailsByFoundedPersonDetails(people[0]);
+    console.log(person.miniBio);
+}
 ```
 
-**CommonJS (legacy):**
-```javascript
-const movier = require("@valhalladev/movier");
-```
+The default export calls `getTitleDetailsByName`. CommonJS callers can use `const movier = require("@valhalladev/movier")` and access named functions or `movier.default`.
 
-### Title details (movie/series)
+### Read the results
 
-Pull every detail from an IMDB title page—plot, ratings, cast, crew, release info, keywords, images, awards, and more.
+- **Trailers** come from TMDB. Supply `tmdbReadAccessToken` for a direct title lookup. By-name lookups reuse the search token. Without a token, `trailers` is empty. Omit it from a selection to skip the video requests.
+- **Episode details** include the parent series name, source link and available season and episode numbers. Movies have no `episode` value.
+- **Box office** amounts keep the reported units. Check `budgetCurrency`, `worldwideCurrency`, `opening.currency` and `mainCountries.currency` before comparing them.
+- **Dates** use local calendar time. A partial release date uses the first day of the known month or year. Missing required release and opening dates are invalid `Date` objects and serialize to `null`. Optional birth and death dates are omitted unless complete.
+- **Profiles** can be partial if IMDb serves only its page or its API. A missing gallery, biography or filmography can mean that data was unavailable.
+
+See the [TypeScript interfaces](src/interfaces.ts) for current fields. The [example responses](examples/results) are historical snapshots. Provider data and field values can change.
+
+### Cancel a lookup or handle errors
 
 ```typescript
-// Search and get details by name
-const title = await getTitleDetailsByName("interstellar 2014");
-const titleWithToken = await getTitleDetailsByName("interstellar 2014", {
-  tmdbReadAccessToken: process.env.TMDB_READ_ACCESS_TOKEN
-});
+import { getTitleDetailsByIMDBId, MovierError } from "@valhalladev/movier";
 
-// Or get details directly by URL or IMDB ID
-await getTitleDetailsByUrl("https://www.imdb.com/title/tt0816692/", {
-  tmdbReadAccessToken: process.env.TMDB_READ_ACCESS_TOKEN
-});
-await getTitleDetailsByIMDBId("tt0816692");
-
-// Or use search results
-const searchResults = await searchTitleByName("interstellar 2014", {
-  tmdbReadAccessToken: process.env.TMDB_READ_ACCESS_TOKEN
-});
-const titleFromSearch = await getTitleDetailsByFoundedTitleDetails(searchResults[0]);
+try {
+    const result = await getTitleDetailsByIMDBId("tt0816692", {
+        signal: AbortSignal.timeout(10_000),
+        timeoutMs: 5_000,
+        select: { name: true, mainRate: true },
+    });
+    console.log(result.name);
+} catch (error) {
+    if (error instanceof MovierError) {
+        console.error(error.code, error.status);
+    } else {
+        throw error;
+    }
+}
 ```
 
-Each call resolves to a structured title object. See the example in [examples/results/interstellarTitleResults.json](https://raw.githubusercontent.com/Valhalla-Development/movier/main/examples/results/interstellarTitleResults.json) for the full schema.
+All lookups accept `signal` and `timeoutMs`. The timeout applies to each request and defaults to 15 seconds. Pass a signal to cancel the entire lookup. Cancellation preserves the signal's reason.
 
-### Search for titles
+An empty search returns `[]`. A missing detail record or unmatched by-name lookup throws `MovierError` with `NOT_FOUND`. Other provider codes are `HTTP_ERROR`, `NETWORK_ERROR`, `TIMEOUT` and `INVALID_RESPONSE`. The HTTP status is available when applicable. Input validation errors are separate.
 
-Search by name and receive match metadata (IMDB url, score, thumbnail) so you can select the correct entry before fetching the full payload.
+## 🧪 Development
 
-```typescript
-const results = await searchTitleByName("interstellar 2014", {
-  tmdbReadAccessToken: process.env.TMDB_READ_ACCESS_TOKEN
-});
-// Optionally filter by exact match or specific type
-const movieResults = await searchTitleByName("interstellar", {
-  tmdbReadAccessToken: process.env.TMDB_READ_ACCESS_TOKEN,
-  exactMatch: false,
-  specificType: TitleMainType.Movie
-});
-```
-
-Results match the shape shown in [examples/results/interstellarTitleSearchResults.json](https://raw.githubusercontent.com/Valhalla-Development/movier/main/examples/results/interstellarTitleSearchResults.json).
-
-### Person (celebrity) details
-
-Grab bios, birth info, filmography, personal details, and imagery for any celebrity page.
-
-```typescript
-// Search and get details by name
-const person = await getPersonDetailsByName("jennifer lawrence", {
-  tmdbReadAccessToken: process.env.TMDB_READ_ACCESS_TOKEN
-});
-
-// Or get details directly by URL or IMDB ID
-await getPersonDetailsByUrl("https://www.imdb.com/name/nm2225369/");
-await getPersonDetailsByIMDBId("nm2225369");
-
-// Or use search results
-const searchResults = await searchPersonByName("jennifer lawrence", {
-  tmdbReadAccessToken: process.env.TMDB_READ_ACCESS_TOKEN
-});
-const personFromSearch = await getPersonDetailsByFoundedPersonDetails(searchResults[0]);
-```
-
-Each method resolves to a consistent person object. Reference [examples/results/jenniferLawrencePersonResults.json](https://raw.githubusercontent.com/Valhalla-Development/movier/main/examples/results/jenniferLawrencePersonResults.json) for the payload structure.
-
-### Search for people
-
-```typescript
-const results = await searchPersonByName("jennifer lawrence", {
-  tmdbReadAccessToken: process.env.TMDB_READ_ACCESS_TOKEN
-});
-// Optionally filter by exact match
-const exactResults = await searchPersonByName("jennifer lawrence", {
-  tmdbReadAccessToken: process.env.TMDB_READ_ACCESS_TOKEN,
-  exactMatch: true
-});
-```
-
-Returns a shortlist of profiles with match scores and URLs (see [examples/results/jenniferLawrencePersonSerachResults.json](https://raw.githubusercontent.com/Valhalla-Development/movier/main/examples/results/jenniferLawrencePersonSerachResults.json)).
-
-## 🧪 Test
-
-Execute the test suite after installing dependencies:
+Use Bun 1.5.0 or newer for the development commands.
 
 ```bash
-bun test
+bun install --frozen-lockfile
+bun run lint
+bun run type-check
+bun run test
+bun run build
+bun run test:package
 ```
+
+The default suite runs offline. The package check exercises CommonJS and ESM after building. Run `bun run test:live` for public IMDb checks that depend on network access and current provider data.
+
+To refresh the four example files, set `TMDB_READ_ACCESS_TOKEN` and run `bun scripts/generateExampleResults.ts`. The script also accepts the older `TMDB_ACCESS_TOKEN` variable.
 
 ## 🤝 Contributing
 
