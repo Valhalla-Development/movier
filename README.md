@@ -20,7 +20,7 @@
 
 ## 🌟 Get started
 
-Movier looks up movies, series, episodes and people. **Already have an IMDb ID or URL?** You can fetch details without a token. Searches by name use TMDB and require a [TMDB Read Access Token](https://www.themoviedb.org/settings/api) on each call.
+Movier looks up movies, series, episodes and people. **Already have an IMDb ID or URL?** You can fetch details without a token. Searches by name use TMDB and accept a TMDB v3 API key or a [TMDB Read Access Token](https://www.themoviedb.org/settings/api) on each call.
 
 ## 🛠️ Installation
 
@@ -72,7 +72,46 @@ console.log(profile.knownFor);
 
 Use `tt` IDs for titles and `nm` IDs for people. Movier accepts links on `imdb.com`, `www.imdb.com` and `m.imdb.com`, including locale prefixes and shared links with tracking parameters. It rebuilds the canonical HTTPS URL before fetching a page.
 
+### Fetch localized media metadata
+
+Use `getMediaMetadata` for JSON responses with localized names, artwork and provider ratings. An IMDb movie rating needs only a title ID.
+
+```typescript
+import { getMediaMetadata } from "@valhalladev/movier";
+
+const movie = await getMediaMetadata(
+    { type: "movie", imdbId: "tt0816692" },
+    { select: { rating: true } }
+);
+console.log(movie.rating?.source, movie.rating?.value, movie.rating?.votes);
+
+const options = {
+    tmdbReadAccessToken: process.env.TMDB_READ_ACCESS_TOKEN,
+    language: "de-DE",
+    timeoutMs: 5000,
+    signal: AbortSignal.timeout(6000),
+};
+const series = await getMediaMetadata({ type: "series", imdbId: "tt0944947" }, options);
+const special = await getMediaMetadata(
+    { type: "episode", tmdbId: 1399, season: 0, episode: 1 },
+    { ...options, select: { title: true, episodeTitle: true, poster: true, still: true } }
+);
+console.log(series.tmdbId, special.episodeTitle, special.issues);
+```
+
+- Pass a positive TMDB ID or an IMDb title ID with 7 to 12 digits. For episodes, use the **parent series ID**. Season zero covers specials. Episode numbers start at one. A lookup that needs both IDs checks the exact mapping and rejects ambiguous matches.
+- `title` and `year` refer to the film or series. Episodes also have `episodeTitle` and `still`. The season poster takes precedence over the series poster. Image fields are absolute HTTPS URLs. Missing values are omitted.
+- Movie ratings include `value` on a ten-point scale, `votes` and `source`. Movier prefers IMDb and falls back to a TMDB score with a positive vote count. Selecting just `rating` with an IMDb ID skips TMDB when IMDb succeeds.
+- Supply either `tmdbApiKey` (v3) or `tmdbReadAccessToken` (v4, optional Bearer prefix) in server-side options. Search and trailers accept either credential. Send credentials only from the server. Keep them out of HTTP input, logs and cache keys.
+- The default language is `en-US`. Select only the needed fields to avoid extra requests. The default 15-second deadline covers the entire metadata operation. Caller cancellation rejects with the signal reason. Expiry rejects with `MovierError` code `TIMEOUT`. Invalid arguments reject before requests.
+
+**HTTP integration.** Return the metadata object as JSON. Its `status` is `ok`, `partial`, `missing` or `unavailable`. Read `issues` for the provider, affected resource, reason, HTTP status and retryability. Preserve usable fields on partial responses. Optional data such as artwork can be absent even after a successful lookup. Use `retryAfterSeconds` for transient failures, honoring the longest provider delay with a 60-second minimum. Handle `unauthorized` by checking the server credential.
+
+The future API handler can pass its request signal to Movier and cache by media type, IDs, language, season, episode and selected fields. A playback client can map `episodeTitle` to `episode_title`, use `rating.source` for attribution, and retain the player title when localized text is missing. The handler, cache and desktop HTTP adapter belong in the consuming applications.
+
 ### Search by name
+
+Movier checks literal titles such as `Blade Runner 2049` first. If a bare four-digit suffix has no exact title match, the fallback requires a matching release year. Use `Blade Runner (1982)` for a ranking hint, `year: 1982` for a strict filter on `Blade Runner`, or `year: null` for a literal search.
 
 Keep your token on the server. Movier reads it from the options you pass in the call. This example reads the value from your application's environment.
 
@@ -120,7 +159,7 @@ const actor = await getPersonDetailsByName("Jennifer Lawrence", {
 | `specificType` | Restricts title searches to `TitleMainType.Movie` or `TitleMainType.Series`, the two types exposed by TMDB search. |
 | `year`         | Filters titles by release year. Use `year: null` to keep a numeric suffix such as the one in `Blade Runner 2049`.  |
 
-Without an explicit `year`, a trailing year like `2014` or `(2014)` boosts matches from that year. Each result includes an IMDb URL, source ID, thumbnail URL and ranking score. Results without a usable IMDb ID are skipped. A failed ID lookup can leave a shorter list. Authentication, rate-limit and complete provider failures reject the search.
+Each result includes an IMDb URL, source ID, thumbnail URL and ranking score. Results without a usable IMDb ID are skipped. A failed ID lookup can leave a shorter list. Authentication, rate-limit and complete provider failures reject the search.
 
 ### Fetch a match without searching again
 
@@ -145,7 +184,9 @@ The default export calls `getTitleDetailsByName`. CommonJS callers can use `cons
 
 ### Read the results
 
-- **Trailers** come from TMDB. Supply `tmdbReadAccessToken` for a direct title lookup. By-name lookups reuse the search token. Without a token, `trailers` is empty. Omit it from a selection to skip the video requests.
+- **IMDb identity** checks reject conflicting IDs with `INVALID_RESPONSE`. An unverified redirect or alias requires a lookup with the canonical ID.
+- **Optional trailer failures** return `trailers: []` with the successful IMDb data on timeouts, network failures, HTTP 429 or 5xx responses. Pass `onTrailerError` to observe the sanitized error. Trailer-only requests, cancellation, authentication errors and malformed responses still reject.
+- **Trailers** come from TMDB. Supply `tmdbReadAccessToken` or `tmdbApiKey` for a direct title lookup. By-name lookups reuse the search token. Without a credential, `trailers` is empty. Omit it from a selection to skip the video requests.
 - **Episode details** include the parent series name, source link and available season and episode numbers. Movies have no `episode` value.
 - **Box office** amounts keep the reported units. Check `budgetCurrency`, `worldwideCurrency`, `opening.currency` and `mainCountries.currency` before comparing them.
 - **Dates** use local calendar time. A partial release date uses the first day of the known month or year. Missing required release and opening dates are invalid `Date` objects and serialize to `null`. Optional birth and death dates are omitted unless complete.
