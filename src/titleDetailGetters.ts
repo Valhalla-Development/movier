@@ -38,7 +38,9 @@ export async function getTitleDetailsByName<const S extends TitleSelection | und
         limit: 1,
         signal: search.signal ?? opts?.signal,
         timeoutMs: search.timeoutMs ?? opts?.timeoutMs,
-        tmdbReadAccessToken: search.tmdbReadAccessToken ?? opts?.tmdbReadAccessToken,
+        ...(search.tmdbReadAccessToken || search.tmdbApiKey
+            ? {}
+            : { tmdbApiKey: opts?.tmdbApiKey, tmdbReadAccessToken: opts?.tmdbReadAccessToken }),
     });
     if (!match) {
         throw new MovierError("NOT_FOUND", `No title matched '${titleName}'`);
@@ -47,7 +49,9 @@ export async function getTitleDetailsByName<const S extends TitleSelection | und
         ...opts,
         signal: opts?.signal ?? search.signal,
         timeoutMs: opts?.timeoutMs ?? search.timeoutMs,
-        tmdbReadAccessToken: opts?.tmdbReadAccessToken ?? search.tmdbReadAccessToken,
+        ...(opts?.tmdbReadAccessToken !== undefined || opts?.tmdbApiKey !== undefined
+            ? {}
+            : { tmdbApiKey: search.tmdbApiKey, tmdbReadAccessToken: search.tmdbReadAccessToken }),
     });
 }
 

@@ -6,24 +6,32 @@ import { tmdbGetRequest } from "../requestClient";
 import { convertIMDBTitleIdToUrl } from "./convertIMDBTitleIdToUrl";
 import { isIMDBId } from "./imdb";
 import { searchText } from "./searchQuery";
+import type { TMDBCredentials } from "./tmdbAuth";
+import { tmdbCredential } from "./tmdbAuth";
 
 const MAX_RESULTS = 25;
 const MAX_CONCURRENT_LOOKUPS = 4;
 
-export interface TMDBSearchOptions extends IRequestOptions {
+export interface TMDBSearchOptions extends IRequestOptions, TMDBCredentials {
     /** Maximum number of unique IMDb matches from this page, from 1 to 25. */
     limit?: number;
     /** TMDB results page, from 1 to 500. Defaults to 1. */
     page?: number;
-    tmdbReadAccessToken?: string;
 }
 
 export function prepareTMDBSearch(
     queryName: string,
-    { tmdbReadAccessToken, limit = MAX_RESULTS, page = 1, signal, timeoutMs }: TMDBSearchOptions,
+    {
+        tmdbApiKey,
+        tmdbReadAccessToken,
+        limit = MAX_RESULTS,
+        page = 1,
+        signal,
+        timeoutMs,
+    }: TMDBSearchOptions,
     kind: "person" | "title"
 ) {
-    const token = typeof tmdbReadAccessToken === "string" ? tmdbReadAccessToken.trim() : "";
+    const token = tmdbCredential({ tmdbApiKey, tmdbReadAccessToken });
     if (!token) {
         const errorMessage = `TMDB Read Access Token is required for ${kind} search. Create one at https://www.themoviedb.org/settings/api and pass it via { tmdbReadAccessToken }.`;
         console.error(errorMessage);

@@ -3,6 +3,7 @@ import axios from "axios";
 import { IMDB_API_BASE_URL, IMDB_BASE_URL, TMDB_API_BASE_URL } from "./constants";
 import type { IRequestOptions } from "./interfaces";
 import { MovierError } from "./MovierError";
+import { tmdbCredential } from "./utils/tmdbAuth";
 
 type Params = Record<string, boolean | number | string | undefined>;
 
@@ -38,6 +39,16 @@ async function request<T>(
     }
 }
 
+function retrySeconds(raw: unknown) {
+    if (typeof raw !== "string") {
+        return;
+    }
+    const seconds = /^\d+$/u.test(raw)
+        ? Number(raw)
+        : Math.ceil((Date.parse(raw) - Date.now()) / 1000);
+    return Number.isSafeInteger(seconds) && seconds >= 0 ? seconds : undefined;
+}
+
 function requestError(service: string, error: unknown, timedOut: boolean, timeoutMs: number) {
     if (timedOut) {
         return new MovierError("TIMEOUT", `${service} request timed out after ${timeoutMs}ms`);
@@ -45,7 +56,15 @@ function requestError(service: string, error: unknown, timedOut: boolean, timeou
     // Axios errors carry headers, proxy credentials and response bodies, even in their cause.
     const status = axios.isAxiosError(error) ? error.response?.status : undefined;
     if (status) {
-        return new MovierError("HTTP_ERROR", `${service} request failed (HTTP ${status})`, status);
+        const retry = axios.isAxiosError(error)
+            ? error.response?.headers?.["retry-after"]
+            : undefined;
+        return new MovierError(
+            "HTTP_ERROR",
+            `${service} request failed (HTTP ${status})`,
+            status,
+            retrySeconds(retry)
+        );
     }
     return new MovierError("NETWORK_ERROR", `Could not complete the ${service} request`);
 }
@@ -84,11 +103,16 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 export async function tmdbGetRequest<T = unknown>(
     path: string,
-    readAccessToken: string,
+    readAccessToken: string | { tmdbApiKey: string },
     params: Params = {},
     options?: IRequestOptions
 ): Promise<T> {
-    const token = readAccessToken.trim();
+    const credential = tmdbCredential(
+        typeof readAccessToken === "string"
+            ? { tmdbReadAccessToken: readAccessToken }
+            : readAccessToken
+    );
+    const token = typeof credential === "string" ? credential : credential.tmdbApiKey;
     if (!token || /[\r\n]/u.test(token)) {
         throw new TypeError("Invalid TMDB Read Access Token");
     }
@@ -99,8 +123,16 @@ export async function tmdbGetRequest<T = unknown>(
         "TMDB",
         {
             url: `${TMDB_API_BASE_URL}${path}`,
-            headers: { Accept: "application/json", Authorization: `Bearer ${token}` },
-            params: { language: "en-US", include_adult: false, ...params },
+            headers: {
+                Accept: "application/json",
+                ...(typeof credential === "string" && { Authorization: `Bearer ${token}` }),
+            },
+            params: {
+                language: "en-US",
+                include_adult: false,
+                ...params,
+                ...(typeof credential !== "string" && { api_key: token }),
+            },
         },
         options
     );

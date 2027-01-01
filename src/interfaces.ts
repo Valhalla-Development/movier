@@ -81,6 +81,7 @@ export interface ITitleDetailsResolverOptions<
     /** Include only the fields explicitly set to true. Omit to fetch the full title. */
     onTrailerError?: (error: MovierError) => void;
     select?: S;
+    tmdbApiKey?: string;
     tmdbReadAccessToken?: string;
 }
 

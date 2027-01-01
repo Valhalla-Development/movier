@@ -139,3 +139,20 @@ test("honors caller cancellation, validates timeouts and bounds a hung request",
     });
     expect(calls).toBe(2);
 });
+test("scopes v3 keys and normalized bearer tokens to TMDB", async () => {
+    axios.defaults.adapter = (config) => {
+        expect(config.maxRedirects).toBe(0);
+        if (config.params.api_key) {
+            expect(config.params.api_key).toBe("fixture");
+            expect(config.headers.has("authorization")).toBe(false);
+        } else {
+            expect(config.headers.get("authorization")).toBe("Bearer fixture");
+        }
+        return Promise.resolve(response(config, {}));
+    };
+    await tmdbGetRequest("/movie/1", { tmdbApiKey: " fixture " });
+    await tmdbGetRequest("/movie/1", " Bearer fixture ");
+    await expect(tmdbGetRequest("/movie/1", { tmdbApiKey: "bad&input" })).rejects.toThrow(
+        TypeError
+    );
+});

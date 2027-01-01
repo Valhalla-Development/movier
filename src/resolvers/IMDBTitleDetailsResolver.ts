@@ -35,6 +35,7 @@ import { convertIMDBTitleIdToUrl } from "../utils/convertIMDBTitleIdToUrl";
 import { extractIMDBIdFromUrl } from "../utils/extractIMDBIdFromUrl";
 import { getDate, getTitleType, isIMDBId, rows, text } from "../utils/imdb";
 import { pickFields } from "../utils/selection";
+import { tmdbCredential } from "../utils/tmdbAuth";
 
 function transient(error: MovierError) {
     return (
@@ -113,7 +114,7 @@ export class IMDBTitleDetailsResolver implements ITitleDetailsResolver {
         if (keys.includes("trailers")) {
             try {
                 result.trailers = await this.getTrailersFromTMDB(
-                    opts?.tmdbReadAccessToken,
+                    tmdbCredential(opts ?? {}),
                     options
                 );
             } catch (error) {
@@ -180,10 +181,9 @@ export class IMDBTitleDetailsResolver implements ITitleDetailsResolver {
     }
 
     private async getTrailersFromTMDB(
-        tmdbReadAccessToken?: string,
+        token: ReturnType<typeof tmdbCredential>,
         options?: IRequestOptions
     ): Promise<ITrailerDetails[]> {
-        const token = tmdbReadAccessToken?.trim();
         if (!token) {
             return [];
         }
