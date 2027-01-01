@@ -56,7 +56,7 @@ export function buildPersonQuery(keys: (keyof IPerson)[]) {
     // A name verifies identity even when the caller requests only the gallery.
     const selections = new Set([fields.name, ...keys.map((key) => fields[key]).filter(Boolean)]);
     return `query PersonDetails($id: ID!) {
-        name(id: $id) {
+        name(id: $id) { id
             ${[...selections].join("\n")}
         }
     }`;

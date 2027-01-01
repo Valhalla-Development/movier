@@ -148,6 +148,10 @@ export class IMDBPersonDetailsResolver implements IPersonDetailsResolver {
             keys.includes("allImages") ? this.getMediaIndexPageHTMLData(options) : undefined,
         ]);
         options.signal?.throwIfAborted();
+        const returnedId = this.personApiDetails?.name?.id;
+        if (returnedId !== undefined && returnedId !== this.sourceId) {
+            throw new MovierError("INVALID_RESPONSE", "IMDb person identity mismatch");
+        }
         if (!needsPage && this.needsPageFallback(keys)) {
             await this.getMainPageHTMLData(options).catch(() => undefined);
             options.signal?.throwIfAborted();

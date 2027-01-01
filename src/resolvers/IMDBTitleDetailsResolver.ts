@@ -140,6 +140,9 @@ export class IMDBTitleDetailsResolver implements ITitleDetailsResolver {
             options
         );
         const title = rawData?.title;
+        if (title && title.id !== titleId) {
+            throw new MovierError("INVALID_RESPONSE", "IMDb title identity mismatch");
+        }
         if (title === null) {
             throw new MovierError("NOT_FOUND", `IMDb title ${titleId} was not found`);
         }

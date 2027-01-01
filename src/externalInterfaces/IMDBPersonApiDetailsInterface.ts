@@ -40,6 +40,7 @@ export interface Name {
             value: number | string;
         };
     };
+    id?: string;
     nameText?: {
         text?: string;
     };
