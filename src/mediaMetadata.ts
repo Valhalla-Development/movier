@@ -192,6 +192,16 @@ async function attempt<T>(
     }
 }
 
+function ratingIdentityError(data: unknown) {
+    if (!record(data)) {
+        return "invalid";
+    }
+    if (data.title === null) {
+        return "missing";
+    }
+    return record(data.title) && isIMDBId(data.title.id, "tt") ? "mismatch" : "invalid";
+}
+
 async function imdbRating(id: string, request: IRequestOptions, issues: MetadataIssue[]) {
     const data = await attempt(issues, "rating", request.signal, () =>
         graphqlRequest<unknown>(ratingQuery, { id }, request)
@@ -200,7 +210,7 @@ async function imdbRating(id: string, request: IRequestOptions, issues: Metadata
         return;
     }
     if (!(record(data) && record(data.title)) || data.title.id !== id) {
-        report(issues, "rating", record(data) && data.title === null ? "missing" : "mismatch");
+        report(issues, "rating", ratingIdentityError(data));
         return;
     }
     const rates = data.title.ratingsSummary;
@@ -218,7 +228,7 @@ type Read = (
 
 async function findId(input: MediaLookup, read: Read, issues: MetadataIssue[]) {
     if (!input.imdbId) {
-        return input.tmdbId;
+        return { id: input.tmdbId };
     }
     const result = await read("find", `/find/${input.imdbId}`, { external_source: "imdb_id" });
     if (!result) {
@@ -245,7 +255,7 @@ async function findId(input: MediaLookup, read: Read, issues: MetadataIssue[]) {
         report(issues, "find", "mismatch");
         return;
     }
-    return row.id;
+    return { id: row.id, summary: row };
 }
 
 function readSeason(
@@ -333,16 +343,26 @@ async function seriesDetails(
     return data;
 }
 
+function coversSelection(row: Row, keys: Set<keyof MediaFields>) {
+    return (
+        (!keys.has("title") || !!label(row.title)) &&
+        (!keys.has("poster") || !!image(row.poster_path)) &&
+        (!keys.has("year") || !!year(row.release_date)) &&
+        (!keys.has("rating") || !!score(row.vote_average, row.vote_count, "tmdb"))
+    );
+}
+
 async function catalog(
     input: MediaLookup,
     read: Read,
     keys: Set<keyof MediaFields>,
     issues: MetadataIssue[]
 ) {
-    const id = await findId(input, read, issues);
-    if (!id) {
+    const match = await findId(input, read, issues);
+    if (!match?.id) {
         return {};
     }
+    const { id } = match;
     if (input.type !== "movie") {
         return seriesDetails(input, id, read, keys, issues);
     }
@@ -353,7 +373,11 @@ async function catalog(
     ) {
         return data;
     }
-    const movie = await read("movie", `/movie/${id}`);
+    const { summary } = match;
+    const movie =
+        summary && coversSelection(summary, keys)
+            ? summary
+            : ((await read("movie", `/movie/${id}`)) ?? summary);
     if (!movie) {
         return data;
     }
@@ -385,11 +409,13 @@ function finish(
     const fields = Object.fromEntries(
         [...keys].filter((key) => data[key] !== undefined).map((key) => [key, data[key]])
     );
+    const hasContent = Object.keys(fields).some((key) => key !== "imdbId" && key !== "tmdbId");
+
     const retry = issues.filter((issue) => issue.retryable);
     let status: MediaMetadata["status"] = "ok";
     if (issues.length) {
         status = issues.every((issue) => issue.code === "missing") ? "missing" : "unavailable";
-        if (Object.keys(fields).some((key) => key !== "imdbId" && key !== "tmdbId")) {
+        if (hasContent) {
             status = "partial";
         }
     }
@@ -474,6 +500,7 @@ async function lookup(
         report(issues, input.type === "movie" ? "movie" : "series", "unconfigured");
     }
     request.signal.throwIfAborted();
+    reportEmptySelection(keys, data, input, issues);
     return finish(
         keys,
         { ...data, imdbId: input.imdbId ?? data.imdbId, tmdbId: data.tmdbId },
@@ -501,4 +528,19 @@ function selection(input: MediaLookup, options: MetadataOptions) {
     }
     const keys = new Set(selectedKeys(fields, options.select));
     return keys;
+}
+
+function reportEmptySelection(
+    keys: Set<keyof MediaFields>,
+    data: MediaFields,
+    input: MediaLookup,
+    issues: MetadataIssue[]
+) {
+    if (issues.length) {
+        return;
+    }
+    const requested = [...keys].filter((key) => key !== "imdbId" && key !== "tmdbId");
+    if (requested.length && requested.every((key) => data[key] === undefined)) {
+        report(issues, input.type, "missing");
+    }
 }

@@ -234,3 +234,32 @@ test("classifies authentication failures and ignores unsafe poster paths", async
     expect((await getMediaMetadata(input, auth)).poster).toBeUndefined();
     expect(read).toHaveBeenCalledTimes(2);
 });
+test("reuses complete TMDB find matches and avoids another film request", async () => {
+    spyOn(client, "graphqlRequest").mockResolvedValue(rating(null, 0));
+    const tmdb = spyOn(client, "tmdbGetRequest").mockResolvedValue({ movie_results: [film] });
+    const result = await getMediaMetadata(movie, auth);
+    expect(result.rating?.source).toBe("tmdb");
+    expect(result.title).toBe(film.title);
+    expect(tmdb).toHaveBeenCalledTimes(1);
+});
+
+test("retains a verified find summary on a failed detail request", async () => {
+    spyOn(client, "tmdbGetRequest")
+        .mockResolvedValueOnce({ movie_results: [{ id: 42, title: "Preserved" }] })
+        .mockRejectedValueOnce(new MovierError("TIMEOUT", "request timeout"));
+    const result = await getMediaMetadata(movie, {
+        ...auth,
+        select: { title: true, poster: true },
+    });
+    expect(result.status).toBe("partial");
+    expect(result.title).toBe("Preserved");
+    expect(result.retryAfterSeconds).toBe(60);
+});
+test("an empty requested field is distinguishable from a successful local selection", async () => {
+    spyOn(client, "tmdbGetRequest").mockResolvedValue({ id: 42, poster_path: null });
+    const input = { type: "series", tmdbId: 42 } as const;
+    expect((await getMediaMetadata(input, { ...auth, select: { poster: true } })).status).toBe(
+        "missing"
+    );
+    expect((await getMediaMetadata(input, { select: { tmdbId: true } })).status).toBe("ok");
+});
