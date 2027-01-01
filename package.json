@@ -1,6 +1,6 @@
 {
   "name": "@valhalladev/movier",
-  "version": "4.2.2",
+  "version": "5.0.0",
   "description": "Search TMDB and retrieve IMDb movie, series and person details in Node.js and Bun",
   "keywords": [
     "imdb",

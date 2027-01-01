@@ -264,3 +264,9 @@ Got questions or need help? Join our [Discord server](https://discord.gg/Q3ZhdRJ
 
 <a href="#top">🔝 Back to Top</a>
 </div>
+
+## Migrating to v5.0.0
+
+Remove `select` for complete records. Pass the canonical IMDb ID when an alias returns a conflicting record. Use parentheses for a release hint, as in `Dune (2021)`. Observe optional trailer outages with `onTrailerError`.
+
+Use only provider data and endpoints you are authorized to access. Keep TMDB credentials server-side. Movier grants no provider permissions. Review provider terms, attribution and caching requirements before serving results.
