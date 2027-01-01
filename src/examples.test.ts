@@ -23,7 +23,9 @@ test("writes all four examples with one search per subject and no credentials in
     spyOn(client, "getRequest").mockResolvedValue({ data: "", status: 200 });
     spyOn(client, "graphqlRequest")
         .mockResolvedValueOnce({ title: { id: "tt0816692", titleText: { text: "Interstellar" } } })
-        .mockResolvedValueOnce({ name: { nameText: { text: "Jennifer Lawrence" } } });
+        .mockResolvedValueOnce({
+            name: { id: "nm2225369", nameText: { text: "Jennifer Lawrence" } },
+        });
     const log = spyOn(console, "log").mockImplementation(() => undefined);
     await generateExampleResults(dir.path, {
         TMDB_READ_ACCESS_TOKEN: "fixture-current",

@@ -96,7 +96,7 @@ describe("public entry points", () => {
             .mockResolvedValueOnce({ imdb_id: null })
             .mockResolvedValueOnce({ imdb_id: "nm2" });
         const api = spyOn(client, "graphqlRequest").mockResolvedValue({
-            name: { nameText: { text: "Second" } },
+            name: { id: "nm2", nameText: { text: "Second" } },
         });
         const page = spyOn(client, "getRequest").mockResolvedValue({ data: "", status: 200 });
         const result = await getPersonDetailsByName("Actor", options);

@@ -6,6 +6,7 @@ import { getPersonDetailsByIMDBId, getPersonDetailsByName } from "../index";
 import * as client from "../requestClient";
 
 const person = {
+    id: "nm001",
     nameText: { text: "Example" },
     birthDate: { dateComponents: { year: 1981, month: 12, day: 11 } },
 };
@@ -50,7 +51,7 @@ test("source-only selections need no IMDb request, including after a search", as
 });
 
 test("recovers missing selected values from the main page without a gallery request", async () => {
-    spyOn(client, "graphqlRequest").mockResolvedValue({ name: { nameText: person.nameText } });
+    spyOn(client, "graphqlRequest").mockResolvedValue({ name: { id, nameText: person.nameText } });
     const page = spyOn(client, "getRequest").mockResolvedValue({
         data: `<script id="__NEXT_DATA__">${JSON.stringify({ props: { pageProps: { aboveTheFold: person } } })}</script>`,
         status: 200,

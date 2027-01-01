@@ -32,6 +32,7 @@ describe("IMDb person details", () => {
         spyOn(client, "getRequest").mockRejectedValue(new Error("Page unavailable"));
         spyOn(client, "graphqlRequest").mockResolvedValue({
             name: {
+                id,
                 nameText,
                 credits: {
                     edges: [
@@ -92,6 +93,7 @@ describe("IMDb person details", () => {
         );
         spyOn(client, "graphqlRequest").mockResolvedValue({
             name: {
+                id,
                 nameText,
                 bio: { text: { plainText: "First.\r\n   \r\nSecond. " } },
                 height: { measurement: { value: 175.26 } },
@@ -157,7 +159,7 @@ describe("IMDb person details", () => {
     });
 
     it("falls back to valid HTML cards and photos if structured data is malformed", async () => {
-        spyOn(client, "graphqlRequest").mockResolvedValue({ name: { nameText } });
+        spyOn(client, "graphqlRequest").mockResolvedValue({ name: { id, nameText } });
         pages(
             `<script id="__NEXT_DATA__">{</script>
             <section data-testid="nm_flmg_kwn_for">
@@ -195,11 +197,11 @@ describe("IMDb person details", () => {
                 },
             })
         );
-        const api = spyOn(client, "graphqlRequest").mockResolvedValue({ name: { nameText } });
+        const api = spyOn(client, "graphqlRequest").mockResolvedValue({ name: { id, nameText } });
         const resolver = new IMDBPersonDetailsResolver(url);
         expect((await resolver.getDetails())?.allImages).toHaveLength(1);
         html.mockRejectedValue(new Error("Page failed"));
-        api.mockResolvedValue({ name: { nameText: { text: "New Name" } } });
+        api.mockResolvedValue({ name: { id, nameText: { text: "New Name" } } });
         expect(await resolver.getDetails()).toMatchObject({ name: "New Name", allImages: [] });
         api.mockResolvedValue({ name: null });
         expect(await resolver.getDetails()).toBeUndefined();
@@ -213,14 +215,14 @@ describe("IMDb person details", () => {
             nextData({ contentData: { data: { name: { all_images: { edges: {} } } } } })
         );
         const api = spyOn(client, "graphqlRequest").mockResolvedValue({
-            name: { nameText, nickNames: {}, credits: { edges: {} } },
+            name: { id, nameText, nickNames: {}, credits: { edges: {} } },
         });
         const person = await getPersonDetailsByUrl(url);
         expect(person.knownFor).toEqual([]);
         expect(person.allImages).toEqual([]);
         expect(person.filmography).toEqual([]);
         expect(person.personalDetails).toEqual([]);
-        api.mockResolvedValue({ name: { nameText: { text: 123 } } });
+        api.mockResolvedValue({ name: { id, nameText: { text: 123 } } });
         await expect(new IMDBPersonDetailsResolver(url).getDetails()).rejects.toMatchObject({
             code: "INVALID_RESPONSE",
         });
@@ -236,7 +238,7 @@ describe("IMDb person details", () => {
         const controller = new AbortController();
         const options = { signal: controller.signal, timeoutMs: 1000 };
         const html = pages();
-        const api = spyOn(client, "graphqlRequest").mockResolvedValue({ name: { nameText } });
+        const api = spyOn(client, "graphqlRequest").mockResolvedValue({ name: { id, nameText } });
         const resolver = new IMDBPersonDetailsResolver(`${url}bio?ref_=test`);
         const pending = resolver.getDetails(options);
         controller.abort(new Error("Stopped"));

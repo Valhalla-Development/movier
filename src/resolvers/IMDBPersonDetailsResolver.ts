@@ -149,13 +149,14 @@ export class IMDBPersonDetailsResolver implements IPersonDetailsResolver {
         ]);
         options.signal?.throwIfAborted();
         const returnedId = this.personApiDetails?.name?.id;
-        if (returnedId !== undefined && returnedId !== this.sourceId) {
+        if (this.personApiDetails?.name && returnedId !== this.sourceId) {
             throw new MovierError("INVALID_RESPONSE", "IMDb person identity mismatch");
         }
         if (!needsPage && this.needsPageFallback(keys)) {
             await this.getMainPageHTMLData(options).catch(() => undefined);
             options.signal?.throwIfAborted();
         }
+        this.validatePageIdentity();
         if (!this.name) {
             if (api.status === "rejected") {
                 throw api.reason;
@@ -169,6 +170,18 @@ export class IMDBPersonDetailsResolver implements IPersonDetailsResolver {
             throw new MovierError("INVALID_RESPONSE", "IMDb returned a person without a name");
         }
         return true;
+    }
+
+    private validatePageIdentity() {
+        const identities = [
+            this.page?.nmconst,
+            this.page?.aboveTheFold?.id,
+            this.page?.mainColumnData?.id,
+            this.mediaIndexNextData?.props?.pageProps?.contentData?.data?.name?.id,
+        ];
+        if (identities.some((id) => id !== undefined && id !== this.sourceId)) {
+            throw new MovierError("INVALID_RESPONSE", "IMDb page identity mismatch");
+        }
     }
 
     private needsPageFallback(keys: (keyof IPerson)[]) {
@@ -522,6 +535,7 @@ interface MediaIndexNextData {
             contentData?: {
                 data?: {
                     name?: {
+                        id?: string;
                         all_images?: {
                             edges?: ({ node?: PrimaryImage | null } | null)[];
                         };

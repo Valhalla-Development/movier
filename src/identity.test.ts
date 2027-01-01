@@ -38,3 +38,17 @@ test("only transient optional trailer failures degrade to an empty list", async 
         "cancelled"
     );
 });
+
+test("rejects an unverified GraphQL profile and a conflicting HTML fallback", async () => {
+    spyOn(client, "graphqlRequest")
+        .mockResolvedValueOnce({ name: { nameText: { text: "Unknown" } } })
+        .mockRejectedValueOnce(new Error("IMDb offline"));
+    const pageProps = { aboveTheFold: { id: "nm9999999", nameText: { text: "Other" } } };
+    spyOn(client, "getRequest").mockResolvedValue({
+        status: 200,
+        data: `<script id="__NEXT_DATA__">${JSON.stringify({ props: { pageProps } })}</script>`,
+    });
+    const lookup = () => getPersonDetailsByIMDBId("nm1234567", { select: { name: true } });
+    await expect(lookup()).rejects.toMatchObject({ code: "INVALID_RESPONSE" });
+    await expect(lookup()).rejects.toMatchObject({ code: "INVALID_RESPONSE" });
+});

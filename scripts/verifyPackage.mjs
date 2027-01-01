@@ -27,7 +27,7 @@ axios.defaults.adapter = (config) => {
         const { variables } = JSON.parse(config.data);
         data = variables.titleId
             ? { data: { title: { id: variables.titleId, titleText: { text: "Example" } } } }
-            : { data: { name: { nameText: { text: "Person" } } } };
+            : { data: { name: { id: "nm0001", nameText: { text: "Person" } } } };
     } else if (hostname === "www.imdb.com") {
         data = "<html></html>";
     } else if (hostname === "api.themoviedb.org") {
