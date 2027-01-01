@@ -1,4 +1,5 @@
 import type { AwardOutcome, Genre, Language, Source, TitleMainType } from "./literals";
+import type { MovierError } from "./MovierError";
 
 export interface ITrailerDetails {
     contentType?: string;
@@ -78,6 +79,7 @@ export interface ITitleDetailsResolverOptions<
     S extends TitleSelection | undefined = TitleSelection | undefined,
 > extends IRequestOptions {
     /** Include only the fields explicitly set to true. Omit to fetch the full title. */
+    onTrailerError?: (error: MovierError) => void;
     select?: S;
     tmdbReadAccessToken?: string;
 }

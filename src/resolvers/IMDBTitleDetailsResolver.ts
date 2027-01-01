@@ -36,6 +36,15 @@ import { extractIMDBIdFromUrl } from "../utils/extractIMDBIdFromUrl";
 import { getDate, getTitleType, isIMDBId, rows, text } from "../utils/imdb";
 import { pickFields } from "../utils/selection";
 
+function transient(error: MovierError) {
+    return (
+        error.code === "TIMEOUT" ||
+        error.code === "NETWORK_ERROR" ||
+        error.status === 429 ||
+        (error.status ?? 0) >= 500
+    );
+}
+
 function nodes<T>(connection?: IMDBConnection<T> | null): T[] {
     const result: T[] = [];
     if (Array.isArray(connection?.edges)) {
@@ -102,7 +111,20 @@ export class IMDBTitleDetailsResolver implements ITitleDetailsResolver {
             keys.filter((key) => key !== "trailers")
         );
         if (keys.includes("trailers")) {
-            result.trailers = await this.getTrailersFromTMDB(opts?.tmdbReadAccessToken, options);
+            try {
+                result.trailers = await this.getTrailersFromTMDB(
+                    opts?.tmdbReadAccessToken,
+                    options
+                );
+            } catch (error) {
+                options.signal?.throwIfAborted();
+                if (!(query && error instanceof MovierError && transient(error))) {
+                    throw error;
+                }
+                opts?.onTrailerError?.(error);
+                result.trailers = [];
+            }
+            options.signal?.throwIfAborted();
         }
         return result as TitleResult<S>;
     }

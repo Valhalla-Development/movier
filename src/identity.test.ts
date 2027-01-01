@@ -1,5 +1,6 @@
 import { afterEach, expect, mock, spyOn, test } from "bun:test";
 import { getPersonDetailsByIMDBId, getTitleDetailsByIMDBId } from "./index";
+import { MovierError } from "./MovierError";
 import * as client from "./requestClient";
 
 afterEach(() => mock.restore());
@@ -14,4 +15,26 @@ test("rejects unrelated provider records even with valid metadata", async () => 
     await expect(getPersonDetailsByIMDBId("nm1234567")).rejects.toMatchObject({
         code: "INVALID_RESPONSE",
     });
+});
+
+test("only transient optional trailer failures degrade to an empty list", async () => {
+    spyOn(client, "graphqlRequest").mockResolvedValue({
+        title: { id: "tt1234567", titleText: { text: "Movie" } },
+    });
+    const failure = new MovierError("HTTP_ERROR", "Busy", 503);
+    const tmdb = spyOn(client, "tmdbGetRequest").mockRejectedValue(failure);
+    const onTrailerError = mock(() => undefined);
+    const opts = { tmdbReadAccessToken: "fixture", onTrailerError };
+    const lookup = () => getTitleDetailsByIMDBId("tt1234567", opts);
+    expect(await lookup()).toMatchObject({ name: "Movie", trailers: [] });
+    expect(onTrailerError).toHaveBeenCalledWith(failure);
+    await expect(
+        getTitleDetailsByIMDBId("tt1234567", { ...opts, select: { trailers: true } })
+    ).rejects.toBe(failure);
+    tmdb.mockRejectedValue(new MovierError("HTTP_ERROR", "Unauthorized", 401));
+    await expect(lookup()).rejects.toMatchObject({ status: 401 });
+    const signal = AbortSignal.abort(new Error("cancelled"));
+    await expect(getTitleDetailsByIMDBId("tt1234567", { ...opts, signal })).rejects.toThrow(
+        "cancelled"
+    );
 });
