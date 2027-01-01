@@ -24,7 +24,7 @@ describe("tmdb title search resolver", () => {
             })
             .mockResolvedValueOnce({ imdb_id: "tt0133093" });
 
-        const resolver = new TMDBTitleSearchResolver("the matrix 1999", {
+        const resolver = new TMDBTitleSearchResolver("the matrix (1999)", {
             tmdbReadAccessToken: "token",
         });
         const result = await resolver.getResult();

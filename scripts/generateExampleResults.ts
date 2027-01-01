@@ -21,7 +21,7 @@ export async function generateExampleResults(directory: string, env: NodeJS.Proc
         throw new Error("Set TMDB_READ_ACCESS_TOKEN before generating example results.");
     }
     const options = { tmdbReadAccessToken };
-    const titles = await searchTitleByName("interstellar 2014", options);
+    const titles = await searchTitleByName("interstellar (2014)", options);
     const people = await searchPersonByName("jennifer lawrence", options);
     const title = titles.find((item) => item.source.sourceId === "tt0816692");
     const person = people.find((item) => item.source.sourceId === "nm2225369");

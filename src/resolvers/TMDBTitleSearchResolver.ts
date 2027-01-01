@@ -24,35 +24,70 @@ export class TMDBTitleSearchResolver implements ITitleSearchResolver {
     async getResult(): Promise<IFoundedTitleDetails[]> {
         const search = prepareTMDBSearch(this.queryName, this.options, "title");
         const { nameWithoutYear, requestedYear } = parseTitleQuery(search.query, this.options.year);
+        const ambiguous =
+            requestedYear !== null &&
+            this.options.year === undefined &&
+            !search.query.endsWith(")");
+        if (ambiguous) {
+            const literal = await this.candidates(search, search.query, null, true);
+            if (literal.length) {
+                return resolveTMDBResults(literal, IMDBPathType.Title, search);
+            }
+        }
+        const matches = await this.candidates(
+            search,
+            nameWithoutYear,
+            requestedYear,
+            false,
+            ambiguous
+        );
+        return resolveTMDBResults(matches, IMDBPathType.Title, search);
+    }
+
+    private async candidates(
+        search: ReturnType<typeof prepareTMDBSearch>,
+        term: string,
+        requestedYear: number | null,
+        literal: boolean,
+        strictYear = false
+    ) {
+        search.request.signal?.throwIfAborted();
         const response = await tmdbGetRequest<{
             results?: (TMDBMultiSearchResult | null)[];
         } | null>(
             "/search/multi",
             search.token,
-            { query: nameWithoutYear, page: search.page },
+            { query: term, page: search.page },
             search.request
         );
         const candidates: TMDBCandidate<IFoundedTitleDetails>[] = [];
-        const query = nameWithoutYear.toLowerCase();
+        const query = term.toLowerCase();
         for (const item of searchResults(response)) {
             if (!item) {
                 continue;
             }
-            const candidate = this.buildCandidate(item, query, requestedYear, candidates.length);
-            if (candidate) {
+            const candidate = this.buildCandidate(
+                item,
+                query,
+                requestedYear,
+                candidates.length,
+                literal || !!this.options.exactMatch
+            );
+            if (candidate && (!strictYear || candidate.details.titleYear === requestedYear)) {
                 candidates.push(candidate);
             }
         }
-        return resolveTMDBResults(candidates, IMDBPathType.Title, search);
+        return candidates;
     }
 
     private buildCandidate(
         item: TMDBMultiSearchResult,
         query: string,
         requestedYear: number | null,
-        index: number
+        index: number,
+        literal: boolean
     ): TMDBCandidate<IFoundedTitleDetails> | undefined {
-        const { exactMatch, specificType, year } = this.options;
+        const { specificType, year } = this.options;
         if (item.media_type !== "movie" && item.media_type !== "tv") {
             return;
         }
@@ -65,9 +100,10 @@ export class TMDBTitleSearchResolver implements ITitleSearchResolver {
         }
         const original = searchText(item.original_title ?? item.original_name);
         const name = searchText(item.title ?? item.name) || original;
+        const requireExact = literal;
         if (
             !name ||
-            (exactMatch && name.toLowerCase() !== query && original.toLowerCase() !== query)
+            (requireExact && name.toLowerCase() !== query && original.toLowerCase() !== query)
         ) {
             return;
         }
@@ -77,7 +113,7 @@ export class TMDBTitleSearchResolver implements ITitleSearchResolver {
             return;
         }
         // A year in the query is a ranking hint. An explicit year is a strict filter.
-        const yearBonus = requestedYear && requestedYear === titleYear ? 4 : 0;
+        const yearBonus = requestedYear && requestedYear === titleYear ? 40 : 0;
         return {
             path: `/${item.media_type}/${item.id}`,
             details: {
