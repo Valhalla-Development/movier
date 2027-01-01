@@ -25,13 +25,33 @@ axios.defaults.adapter = (config) => {
     let data;
     if (hostname === "api.graphql.imdb.com") {
         const { variables } = JSON.parse(config.data);
-        data = variables.titleId
-            ? { data: { title: { id: variables.titleId, titleText: { text: "Example" } } } }
-            : { data: { name: { id: "nm0001", nameText: { text: "Person" } } } };
+        if (variables.id === "tt0816692") {
+            assert.equal(config.headers.has("Authorization"), false);
+            assert.equal(config.params?.api_key, undefined);
+            data = {
+                data: {
+                    title: {
+                        id: variables.id,
+                        ratingsSummary: { aggregateRating: 8.7, voteCount: 125 },
+                    },
+                },
+            };
+        } else {
+            data = variables.titleId
+                ? { data: { title: { id: variables.titleId, titleText: { text: "Example" } } } }
+                : { data: { name: { id: "nm0001", nameText: { text: "Person" } } } };
+        }
     } else if (hostname === "www.imdb.com") {
         data = "<html></html>";
     } else if (hostname === "api.themoviedb.org") {
-        if (pathname === "/3/search/multi") {
+        if (pathname === "/3/tv/42/season/0") {
+            assert.equal(config.params.language, "es-ES");
+            assert.equal(config.params.api_key, "fixture");
+            data = {
+                season_number: 0,
+                episodes: [{ episode_number: 1, name: "Especial", still_path: "/still.jpg" }],
+            };
+        } else if (pathname === "/3/search/multi") {
             data = { results: [{ id: 42, title: "Example", media_type: "movie" }] };
         } else if (pathname === "/3/movie/42/external_ids") {
             data = { imdb_id: "tt0042" };
@@ -62,6 +82,18 @@ try {
     assert.equal(person.mainSource.sourceId, "nm0001");
     assert.equal(requests.length, 6);
     await assert.rejects(esm.getTitleDetailsByIMDBId("nm0001"), TypeError);
+    const movie = await esm.getMediaMetadata(
+        { type: "movie", imdbId: "tt0816692" },
+        { select: { rating: true } }
+    );
+    assert.deepEqual(movie.rating, { source: "imdb", value: 8.7, votes: 125 });
+    const special = await cjs.getMediaMetadata(
+        { type: "episode", season: 0, episode: 1, tmdbId: 42 },
+        { tmdbApiKey: "fixture", language: "es-ES", select: { episodeTitle: true, still: true } }
+    );
+    assert.equal(special.episodeTitle, "Especial");
+    assert.equal(special.still, "https://image.tmdb.org/t/p/w500/still.jpg");
+    assert.equal(special.status, "ok");
 } finally {
     axios.defaults.adapter = adapter;
 }
