@@ -194,6 +194,9 @@ export class IMDBTitleDetailsResolver implements ITitleDetailsResolver {
             { external_source: "imdb_id" },
             options
         );
+        if (![matches.movie_results, matches.tv_results].some(Array.isArray)) {
+            throw new MovierError("INVALID_RESPONSE", "TMDB returned invalid trailer matches");
+        }
         const movieId = getFirstId(matches.movie_results);
         const matchedId = movieId ?? getFirstId(matches.tv_results);
         if (!matchedId) {
@@ -207,7 +210,7 @@ export class IMDBTitleDetailsResolver implements ITitleDetailsResolver {
             options
         );
         if (!Array.isArray(videos.results)) {
-            return [];
+            throw new MovierError("INVALID_RESPONSE", "TMDB returned invalid video data");
         }
         const youtubeVideos = videos.results.filter(
             (video): video is TMDBVideo & { key: string } =>

@@ -52,3 +52,23 @@ test("rejects an unverified GraphQL profile and a conflicting HTML fallback", as
     await expect(lookup()).rejects.toMatchObject({ code: "INVALID_RESPONSE" });
     await expect(lookup()).rejects.toMatchObject({ code: "INVALID_RESPONSE" });
 });
+
+test("a second-stage trailer timeout is observable and preserves the title", async () => {
+    spyOn(client, "graphqlRequest").mockResolvedValue({ title: { id: "tt1234567" } });
+    const busy = new MovierError("TIMEOUT", "Timed out");
+    const tmdb = spyOn(client, "tmdbGetRequest")
+        .mockResolvedValueOnce({ movie_results: [{ id: 42 }] })
+        .mockRejectedValueOnce(busy);
+    const onTrailerError = mock(() => undefined);
+    const opts = {
+        tmdbApiKey: "fixture",
+        onTrailerError,
+        select: { name: true, trailers: true },
+    } as const;
+    expect((await getTitleDetailsByIMDBId("tt1234567", opts)).trailers).toEqual([]);
+    expect(onTrailerError).toHaveBeenCalledWith(busy);
+    tmdb.mockResolvedValueOnce({});
+    await expect(getTitleDetailsByIMDBId("tt1234567", opts)).rejects.toMatchObject({
+        code: "INVALID_RESPONSE",
+    });
+});
